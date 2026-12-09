@@ -63,7 +63,7 @@
 1. GitHub で新しいリポジトリを作る（例: `zutomayo-quiz`、**Public**）
 2. このフォルダの中身（`index.html` など）をリポジトリのいちばん上に置いて push する
 3. リポジトリの「Settings」→「Pages」→ Source を「Deploy from a branch」、Branch を `main` / `(root)` にして保存
-4. 1〜2分待つと `https://<ユーザー名>.github.io/zutomayo-quiz/` で開けるようになる
+4. 1〜2分待つと `https://<ユーザー名>.github.io/new-zutomayo-intro-quiz/` で開けるようになる
 
 部屋を作るとQRコードと「参加リンクをコピー」が出るので、それを友達に送れば参加できます。
 
