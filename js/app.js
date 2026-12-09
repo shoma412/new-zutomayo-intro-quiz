@@ -35,7 +35,7 @@ let yt = null;
 const ytReady = createPlayer("yt").then((p) => (yt = p));
 let onYtError = () => {};
 // 開発者ツールから確認するため
-window.zq = { get yt() { return yt; }, get det() { return det; }, get songs() { return songs; }, detectOnset: (...a) => detectOnset(...a) };
+window.zq = { get yt() { return yt; }, get solo() { return solo; }, get det() { return det; }, get songs() { return songs; }, detectOnset: (...a) => detectOnset(...a) };
 ytReady.then((p) => p.onError((code) => onYtError(code)));
 
 // ---------- 再生時間（○秒で止める） ----------
@@ -154,6 +154,14 @@ if (!isOnline()) {
 // =====================================================
 // ソロ
 // =====================================================
+// ---------- 点数（ソロもマルチも共通） ----------
+// 正解：速く押すほど高得点（音が鳴りはじめてから押すまでの秒数で決まる）
+// 不正解（時間切れも）：減点
+// ソロの「もう少し再生する」：減点はしないが、押すたびにもらえる点が減る
+const SCORE = { max: 1000, min: 100, perSec: 60, wrong: -200, moreRate: 0.8 };
+const speedPoints = (sec) => Math.max(SCORE.min, Math.round(SCORE.max - Math.max(0, sec) * SCORE.perSec));
+const signed = (n) => (n > 0 ? `+${n}` : `${n}`);
+
 const solo = {};
 const soloBest = () => store.get("zq-best", 0);
 
@@ -178,7 +186,7 @@ async function nextSolo() {
   solo.i++;
   if (solo.i >= solo.qs.length) return endSolo();
   const s = solo.qs[solo.i];
-  Object.assign(solo, choicesFor(s), { song: s, state: "prep", elapsed: 0, t0: null });
+  Object.assign(solo, choicesFor(s), { song: s, state: "prep", elapsed: 0, t0: null, more: 0 });
   $("#solo-count").textContent = `第${solo.i + 1}問 / ${solo.qs.length}`;
   $("#solo-score").textContent = `${solo.score} 点`;
   $("#solo-choices").innerHTML = "";
@@ -230,6 +238,8 @@ function soloMore() {
   const now = yt.time();
   const from = now >= s.start - 0.3 && now < s.start + 600 ? now : s.start;
   clearClip();
+  solo.more++;
+  $("#solo-more").textContent = `＋ もう少し再生する（もらえる点 ×${Math.round(SCORE.moreRate ** solo.more * 100) / 100}）`;
   yt.play(s.id, from);
   stage(true, { playing: true, text: "♪" });
   if (!solo.limit) return;
@@ -244,6 +254,7 @@ function soloPlayClip() {
   stage(true, { playing: true, text: "♪" });
   $("#solo-extra").hidden = false;
   $("#solo-replay").hidden = !solo.limit;
+  if (!solo.more) $("#solo-more").textContent = "＋ もう少し再生する";
   if (!solo.limit) return;
   stopAt(s.start, s.start + solo.limit,
     () => stage(true, { text: "わかった？" }),
@@ -253,13 +264,15 @@ function soloAnswer(idx) {
   if (solo.state !== "answering") return;
   solo.state = "result";
   const ok = idx === solo.answer;
-  const pts = ok ? Math.max(100, Math.round(1000 - solo.elapsed * 60)) : 0;
+  const rate = SCORE.moreRate ** solo.more;
+  const pts = ok ? Math.round(speedPoints(solo.elapsed) * rate) : SCORE.wrong;
   solo.score += pts;
   solo.log.push({ title: solo.song.title, ok, t: solo.elapsed, pts });
   markChoices($("#solo-choices"), idx, solo.answer);
   const fb = $("#solo-feedback");
   fb.className = "feedback " + (ok ? "ok" : "ng");
-  fb.textContent = ok ? `正解！ ${solo.elapsed.toFixed(1)}秒で +${pts}点` : `ざんねん… 正解は「${solo.song.title}」`;
+  const moreNote = solo.more ? `（もう少し再生 ${solo.more}回で ×${Math.round(rate * 100) / 100}）` : "";
+  fb.textContent = ok ? `正解！ ${solo.elapsed.toFixed(1)}秒で ${signed(pts)}点${moreNote}` : `ざんねん… ${signed(pts)}点　正解は「${solo.song.title}」`;
   $("#solo-score").textContent = `${solo.score} 点`;
   stage(true, { reveal: true });
   yt.resume();
@@ -272,9 +285,9 @@ function endSolo() {
   if (solo.score > best) store.set("zq-best", solo.score);
   show("solo-end");
   const correct = solo.log.filter((l) => l.ok).length;
-  $("#solo-total").innerHTML = `${solo.score}<small style="font-size:16px"> 点</small>`;
+  $("#solo-result").innerHTML = `${solo.score}<small style="font-size:16px"> 点</small>`;
   $("#solo-log").innerHTML =
-    solo.log.map((l) => `<li class="${l.ok ? "" : "ng"}">${esc(l.title)} <small>${l.ok ? `${l.t.toFixed(1)}秒 +${l.pts}` : "×"}</small></li>`).join("") +
+    solo.log.map((l) => `<li class="${l.ok ? "" : "ng"}">${esc(l.title)} <small>${l.ok ? `${l.t.toFixed(1)}秒 ${signed(l.pts)}` : `× ${signed(l.pts)}`}</small></li>`).join("") +
     `<p class="note">${correct} / ${solo.log.length} 問正解　${solo.score > best ? "🌙 自己ベスト更新！" : `自己ベスト ${best} 点`}</p>`;
 }
 
@@ -344,7 +357,7 @@ function showFinal(room) {
   show("final");
   stage(false);
   const ps = Object.values(room.players || {}).sort((a, b) => (b.score || 0) - (a.score || 0));
-  $("#final-list").innerHTML = ps.map((p) => `<li>${esc(p.name)}　<b>${p.score || 0}</b> 問</li>`).join("") || "<li>参加者なし</li>";
+  $("#final-list").innerHTML = ps.map((p) => `<li>${esc(p.name)}　<b>${p.score || 0}</b> 点</li>`).join("") || "<li>参加者なし</li>";
 }
 const nameOf = (room, id) => room?.players?.[id]?.name || "だれか";
 
@@ -362,9 +375,10 @@ function hostStartQ(n) {
   if (!q || q.n !== n || q.status !== "prep" || host.startedN === n) return;
   host.startedN = n;
   clearTimeout(host.prepTimer);
+  const at = net.now() + (host.audio === "all" ? 700 : 200);
   net.update(host.path + "/q", {
-    status: "playing",
-    pb: { token: ++host.token, state: "play", from: q.start, at: net.now() + (host.audio === "all" ? 700 : 200), until: host.limit ? q.start + host.limit : null },
+    status: "playing", playAt: at,
+    pb: { token: ++host.token, state: "play", from: q.start, at, until: host.limit ? q.start + host.limit : null },
   });
 }
 
@@ -477,22 +491,27 @@ async function judge(pick) {
   clearTimeout(host.answerTimer);
   const pid = q.buzzer;
   const pos = q.pb.from;
+  const cur = room.players?.[pid]?.score || 0;
   if (pick === q.answer) {
-    const score = (room.players?.[pid]?.score || 0) + 1;
-    await net.update(host.path, { [`players/${pid}/score`]: score });
-    return finishQ({ pid, ok: true, pick });
+    // 曲が流れはじめてから押すまでの秒数（押した人の端末の時刻があればそれを使う）
+    const sec = ((q.buzzT || q.buzzedAt) - (q.playAt || q.buzzedAt)) / 1000;
+    const pts = speedPoints(sec);
+    await net.update(host.path, { [`players/${pid}/score`]: cur + pts });
+    return finishQ({ pid, ok: true, pick, pts, sec: Math.round(sec * 10) / 10 });
   }
+  await net.update(host.path, { [`players/${pid}/score`]: cur + SCORE.wrong });
   const locked = { ...(q.locked || {}), [pid]: true };
   const remaining = Object.entries(room.players || {}).filter(([id, p]) => p.on && !locked[id]);
-  if (!remaining.length) return finishQ({ pid, ok: false, pick }, locked);
+  if (!remaining.length) return finishQ({ pid, ok: false, pick, pts: SCORE.wrong }, locked);
   // 不正解：その人はこの問題では押せなくなり、曲を再開
   // （再生時間が決まっているときは、もう一度頭から○秒流す）
+  const at = net.now() + 900;
   await net.update(host.path + "/q", {
-    status: "playing", buzzer: null, buzzedAt: null, pick: null, locked,
-    result: { pid, ok: false, pick },
+    status: "playing", buzzer: null, buzzedAt: null, buzzT: null, pick: null, locked, playAt: at,
+    result: { pid, ok: false, pick, pts: SCORE.wrong },
     pb: room.limit
-      ? { token: ++host.token, state: "play", from: q.start, at: net.now() + 900, until: q.start + room.limit }
-      : { token: ++host.token, state: "play", from: pos, at: net.now() + 900, until: null },
+      ? { token: ++host.token, state: "play", from: q.start, at, until: q.start + room.limit }
+      : { token: ++host.token, state: "play", from: pos, at, until: null },
   });
 }
 function finishQ(result, locked) {
@@ -584,11 +603,11 @@ function renderHost(room) {
       st.textContent = head + `⏳ 準備中…${ready}`;
     } else if (q.status === "playing") {
       const lim = room.limit ? `（${room.limit}秒）` : "";
-      st.textContent = head + (q.result && !q.result.ok ? `${nameOf(room, q.result.pid)}さん不正解… 再開${lim}` : `♪ 早押し受付中${lim}`);
+      st.textContent = head + (q.result && !q.result.ok ? `${nameOf(room, q.result.pid)}さん不正解（${signed(q.result.pts ?? SCORE.wrong)}点）… 再開${lim}` : `♪ 早押し受付中${lim}`);
     } else if (q.status === "buzzed") {
       st.textContent = head + `🔔 ${nameOf(room, q.buzzer)}さんが回答中…`;
     } else if (q.status === "done") {
-      st.textContent = head + (q.result?.ok ? `⭕ ${nameOf(room, q.result.pid)}さん正解！「${q.title}」` : `答えは「${q.title}」`);
+      st.textContent = head + (q.result?.ok ? `⭕ ${nameOf(room, q.result.pid)}さん正解！ ${q.result.sec ?? "?"}秒で ${signed(q.result.pts)}点「${q.title}」` : `答えは「${q.title}」`);
     }
     next.textContent = last ? "結果発表へ" : "次の問題を流す";
     next.disabled = q.status !== "done";
@@ -687,7 +706,7 @@ function renderAnswer(room, ui, stt, path) {
     st.textContent = "⏳ 準備中… まもなく流れます";
     buzz.disabled = true; ch.innerHTML = "";
   } else if (q.status === "playing") {
-    st.textContent = locked ? (q.result?.pid === me.id ? "✕ 不正解… この問題はもう押せません" : "この問題はもう押せません") : q.result && !q.result.ok ? `${nameOf(room, q.result.pid)}さん不正解！ チャンス` : "わかったら早押し！";
+    st.textContent = locked ? (q.result?.pid === me.id ? `✕ 不正解… ${signed(q.result.pts ?? SCORE.wrong)}点　この問題はもう押せません` : "この問題はもう押せません") : q.result && !q.result.ok ? `${nameOf(room, q.result.pid)}さん不正解！ チャンス` : "わかったら早押し！";
     buzz.disabled = locked || !!q.buzzer;
     ch.innerHTML = "";
   } else if (q.status === "buzzed") {
@@ -713,7 +732,9 @@ function renderAnswer(room, ui, stt, path) {
   } else if (q.status === "done") {
     buzz.disabled = true;
     const r = q.result;
-    st.textContent = r?.ok ? (r.pid === me.id ? `⭕ 正解！「${q.title}」` : `${nameOf(room, r.pid)}さん正解！「${q.title}」`) : `答えは「${q.title}」`;
+    st.textContent = r?.ok
+      ? (r.pid === me.id ? `⭕ 正解！ ${r.sec ?? "?"}秒で ${signed(r.pts)}点「${q.title}」` : `${nameOf(room, r.pid)}さん正解！（${signed(r.pts)}点）「${q.title}」`)
+      : (r?.pid === me.id ? `✕ 不正解… ${signed(r.pts ?? SCORE.wrong)}点　答えは「${q.title}」` : `答えは「${q.title}」`);
     if (r?.pid === me.id && ch.children.length) markChoices(ch, r.pick, q.answer);
     else ch.innerHTML = "";
   }
@@ -723,8 +744,10 @@ async function buzzIn(path, btn) {
   const q = room?.q;
   if (!q || q.status !== "playing" || q.buzzer || q.locked?.[me.id]) return;
   btn.disabled = true;
+  const t = net.now(); // 押した瞬間（点数の計算に使う）
   const ok = await net.claim(`${path}/q/buzzer`, me.id);
-  if (!ok) toast("おしい！ 先を越されました");
+  if (ok) net.update(path + "/q", { buzzT: t });
+  else toast("おしい！ 先を越されました");
 }
 const playerBuzz = () => buzzIn(pl.path, $("#pl-buzz"));
 const hostBuzz = () => buzzIn(host.path, $("#hm-buzz"));
