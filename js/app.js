@@ -155,15 +155,16 @@ if (!isOnline()) {
 // ソロ
 // =====================================================
 // ---------- 点数（ソロもマルチも共通） ----------
-// 正解：速く押すほど高得点（音が鳴りはじめてから押すまでの秒数で決まる）
+// 正解：速く押すほど高得点（音が鳴りはじめてから押すまでの秒数で決まる。0.01秒ごとに6点ずつ差がつく）
 // 不正解（時間切れも）：減点
 // ソロの「もう少し再生する」：減点はしないが、押すたびにもらえる点が減る
-const SCORE = { max: 1000, min: 100, perSec: 60, wrong: -200, moreRate: 0.8 };
-const speedPoints = (sec) => Math.max(SCORE.min, Math.round(SCORE.max - Math.max(0, sec) * SCORE.perSec));
+const SCORE = { max: 10000, min: 1000, perSec: 600, wrong: -2000, moreRate: 0.8 };
+// 秒数は0.01秒単位にそろえてから計算する
+const speedPoints = (sec) => Math.max(SCORE.min, Math.round(SCORE.max - Math.round(Math.max(0, sec) * 100) / 100 * SCORE.perSec));
 const signed = (n) => (n > 0 ? `+${n}` : `${n}`);
 
 const solo = {};
-const soloBest = () => store.get("zq-best", 0);
+const soloBest = () => store.get("zq-best2", 0); // 点数のつけ方を変えたので、前の自己ベストとは別に記録
 
 function startSolo() {
   if (activeSongs().length < 4) return toast("曲が4曲以上必要です");
@@ -221,7 +222,7 @@ function soloBuzz() {
       ? (solo.t0 == null ? 0 : (performance.now() - solo.t0) / 1000)
       : Math.max(0, yt.time() - s.start);
     solo.state = "answering";
-    stage(true, { text: `${solo.elapsed.toFixed(1)} 秒` });
+    stage(true, { text: `${solo.elapsed.toFixed(2)} 秒` });
     $("#solo-buzz").disabled = true;
     renderChoices($("#solo-choices"), solo.choices, soloAnswer);
   } else if (solo.state === "result") {
@@ -272,7 +273,7 @@ function soloAnswer(idx) {
   const fb = $("#solo-feedback");
   fb.className = "feedback " + (ok ? "ok" : "ng");
   const moreNote = solo.more ? `（もう少し再生 ${solo.more}回で ×${Math.round(rate * 100) / 100}）` : "";
-  fb.textContent = ok ? `正解！ ${solo.elapsed.toFixed(1)}秒で ${signed(pts)}点${moreNote}` : `ざんねん… ${signed(pts)}点　正解は「${solo.song.title}」`;
+  fb.textContent = ok ? `正解！ ${solo.elapsed.toFixed(2)}秒で ${signed(pts)}点${moreNote}` : `ざんねん… ${signed(pts)}点　正解は「${solo.song.title}」`;
   $("#solo-score").textContent = `${solo.score} 点`;
   stage(true, { reveal: true });
   yt.resume();
@@ -282,12 +283,12 @@ function soloAnswer(idx) {
 }
 function endSolo() {
   const best = soloBest();
-  if (solo.score > best) store.set("zq-best", solo.score);
+  if (solo.score > best) store.set("zq-best2", solo.score);
   show("solo-end");
   const correct = solo.log.filter((l) => l.ok).length;
   $("#solo-result").innerHTML = `${solo.score}<small style="font-size:16px"> 点</small>`;
   $("#solo-log").innerHTML =
-    solo.log.map((l) => `<li class="${l.ok ? "" : "ng"}">${esc(l.title)} <small>${l.ok ? `${l.t.toFixed(1)}秒 ${signed(l.pts)}` : `× ${signed(l.pts)}`}</small></li>`).join("") +
+    solo.log.map((l) => `<li class="${l.ok ? "" : "ng"}">${esc(l.title)} <small>${l.ok ? `${l.t.toFixed(2)}秒 ${signed(l.pts)}` : `× ${signed(l.pts)}`}</small></li>`).join("") +
     `<p class="note">${correct} / ${solo.log.length} 問正解　${solo.score > best ? "🌙 自己ベスト更新！" : `自己ベスト ${best} 点`}</p>`;
 }
 
@@ -497,7 +498,7 @@ async function judge(pick) {
     const sec = ((q.buzzT || q.buzzedAt) - (q.playAt || q.buzzedAt)) / 1000;
     const pts = speedPoints(sec);
     await net.update(host.path, { [`players/${pid}/score`]: cur + pts });
-    return finishQ({ pid, ok: true, pick, pts, sec: Math.round(sec * 10) / 10 });
+    return finishQ({ pid, ok: true, pick, pts, sec: (Math.round(sec * 100) / 100).toFixed(2) });
   }
   await net.update(host.path, { [`players/${pid}/score`]: cur + SCORE.wrong });
   const locked = { ...(q.locked || {}), [pid]: true };
