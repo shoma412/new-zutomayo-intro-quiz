@@ -65,24 +65,35 @@ $("#set-len").onchange = () => {
   if (small) small.textContent = `上の「聴く」ボタンの長さ（${lenLabel()}）だけ流します`;
 };
 // 曲が実際に鳴りはじめた瞬間を見つけて、そこから endSec までの残り時間ぴったりで止める。
-// （0.1秒単位の短い再生でもずれにくいように、位置の確認ではなくタイマーで止める）
-// 読み込み直後に前の曲の位置を拾わないよう、区間内の位置で再生中になったときだけ数える。
+// （0.1秒単位の短い再生でもずれにくいように、残り時間はタイマーで計る）
+// ・広告が流れているあいだは「再生中」でも本編の位置が進まないので、位置が進みはじめてから数える
+// ・タイマーが鳴ったときに本当に終わりまで進んでいるか確かめ、進んでいなければ（広告・読み込み中）待ち直す
+// ・止めたあとも次の指示が来るまで見張り、広告明けなどで勝手に流れ出したら止める
 let clipTimer = 0, clipTimeout = 0;
 function stopAt(startSec, endSec, onEnd, onStart) {
   clearClip();
-  clipTimer = setInterval(() => {
-    if (!yt || !yt.playing()) return;
+  let last = null, started = false, ended = false;
+  const finish = () => { yt.pause(); if (!ended) { ended = true; onEnd?.(); } };
+  const check = () => {
+    if (!yt || !yt.playing()) { last = null; return; }
     const t = yt.time();
-    // 前の曲の位置が残っているだけなら無視
-    if (t < startSec - 0.3 || t > endSec + 1.5) return;
-    clearInterval(clipTimer);
-    onStart?.();
-    // YouTube は「再生中」になったと知らせてくるのが実際より0.2秒ほど遅いので、
-    // その時点でもう終わりを過ぎていたら即止める
-    clipTimeout = setTimeout(() => { yt.pause(); onEnd?.(); }, Math.max(0, endSec - t) * 1000);
-  }, 10);
+    const moving = last != null && t !== last;
+    last = t;
+    if (t >= endSec - 0.02) return finish(); // 終わりを過ぎている（広告明けに流れ出した場合も）
+    if (t < startSec - 0.3 || !moving) return; // まだ本編が進んでいない（前の曲の位置・広告中）
+    if (!started) { started = true; onStart?.(); }
+    if (!clipTimeout) {
+      clipTimeout = setTimeout(() => {
+        clipTimeout = 0;
+        // YouTube は位置の知らせが少し遅れるので、ほぼ終わりなら止める。まだ手前なら待ち直す
+        const now = yt.playing() ? yt.time() : 0;
+        if (now >= endSec - 0.12 || now >= t + (endSec - t) * 0.6) finish();
+      }, Math.max(0, endSec - t) * 1000);
+    }
+  };
+  clipTimer = setInterval(check, 10);
 }
-const clearClip = () => { clearInterval(clipTimer); clearTimeout(clipTimeout); };
+const clearClip = () => { clearInterval(clipTimer); clearTimeout(clipTimeout); clipTimeout = 0; };
 
 // ---------- 曲リスト（設定はこのブラウザに保存） ----------
 // 本来の設定は js/songs.js（開発者モードで書き換わる）。
@@ -268,7 +279,9 @@ function markChoices(el, picked, answer) {
 //   q: { n, id, start, title, choices, answer, status, buzzer, buzzedAt, pick, locked, result,
 //        pb: { token, state: "play"|"pause", from, at, until, reveal } }
 //   pb.until: この再生位置で止める（null なら止めない）。再生時間・おかわりで使う
-//   status: "playing" | "buzzed" | "done"
+//   status: "prep" | "playing" | "buzzed" | "done"
+//   prep: 問題の前の準備。各端末が音を消して読み込み（広告もここで済ませる）、players/{pid}/ready = n を書く。
+//         全員そろったら（または PREP_MAX ミリ秒たったら）出題者が "playing" にして、全員同時に流す
 const sync = { token: null, state: null, timer: 0 };
 function applyPlayback(room, shouldPlay) {
   const q = room?.q;
@@ -295,7 +308,8 @@ function renderPlayers(el, room, { meId } = {}) {
   el.innerHTML = ps.length
     ? ps.map(([id, p]) => {
         const cls = [q?.buzzer === id && q.status === "buzzed" ? "buzzer" : "", q?.locked?.[id] ? "locked" : "", p.on ? "" : "off", id === meId ? "me" : ""].join(" ");
-        const mark = q?.buzzer === id && q.status === "buzzed" ? " 🔔" : q?.locked?.[id] ? " ✕" : "";
+        const mark = q?.buzzer === id && q.status === "buzzed" ? " 🔔" : q?.locked?.[id] ? " ✕"
+          : q?.status === "prep" && room.audio === "all" && p.on && p.ready !== q.n ? " ⏳" : "";
         return `<li class="${cls}"><span>${esc(p.name)}${mark}</span><b>${p.score || 0}</b></li>`;
       }).join("")
     : `<li><span class="note">まだ誰もいません</span></li>`;
@@ -313,6 +327,20 @@ const nameOf = (room, id) => room?.players?.[id]?.name || "だれか";
 // =====================================================
 const host = {};
 const ANSWER_SEC = 10;
+const PREP_MAX = 12000; // 準備が終わらない人がいても、この時間で始める
+// 準備が終わっていない回答者（全員の端末で鳴らすときだけ待つ。出題者自身は host.readyN で見る）
+const prepWaiting = (room) => room.audio !== "all" ? [] :
+  Object.entries(room.players || {}).filter(([id, p]) => p.on && id !== me.id && p.ready !== room.q.n);
+function hostStartQ(n) {
+  const q = host.room?.q;
+  if (!q || q.n !== n || q.status !== "prep" || host.startedN === n) return;
+  host.startedN = n;
+  clearTimeout(host.prepTimer);
+  net.update(host.path + "/q", {
+    status: "playing",
+    pb: { token: ++host.token, state: "play", from: q.start, at: net.now() + (host.audio === "all" ? 700 : 200), until: host.limit ? q.start + host.limit : null },
+  });
+}
 
 async function createRoom() {
   if (activeSongs().length < 4) return toast("曲が4曲以上必要です");
@@ -371,7 +399,7 @@ function openHost() {
   const unwatch = net.watch(host.path, onHostRoom);
   onYtError = (code) => toast(`この曲は再生できませんでした（${code}）。パスしてください`, 4000);
   leaveView = () => {
-    unwatch?.(); clearTimeout(host.answerTimer); clearTimeout(host.autoTimer); clearInterval(host.countdown);
+    unwatch?.(); clearTimeout(host.answerTimer); clearTimeout(host.autoTimer); clearTimeout(host.prepTimer); clearInterval(host.countdown);
     clearTimeout(sync.timer); clearClip(); yt?.stop(); stage(false); onYtError = () => {};
   };
 }
@@ -379,6 +407,21 @@ function onHostRoom(room) {
   if (!room) return;
   host.room = room;
   const q = room.q;
+  if (q?.status === "prep") {
+    // 自分の端末の準備（1問につき1回）
+    if (host.prepN !== q.n) {
+      host.prepN = q.n;
+      sync.token = null; clearTimeout(sync.timer); clearClip();
+      yt.prepare(q.id, q.start).then(() => {
+        host.readyN = q.n;
+        if (host.join) net.update(host.path, { [`players/${me.id}/ready`]: q.n });
+        if (host.room) onHostRoom(host.room);
+      });
+      clearTimeout(host.prepTimer);
+      host.prepTimer = setTimeout(() => hostStartQ(q.n), PREP_MAX);
+    }
+    if (host.readyN === q.n && !prepWaiting(room).length) hostStartQ(q.n);
+  }
   applyPlayback(room, true);
   renderPlayers($("#host-players"), room);
 
@@ -441,13 +484,13 @@ function hostNext() {
   if (host.i >= host.qs.length) return hostFinish();
   const s = host.qs[host.i];
   const { choices, answer } = choicesFor(s);
-  const lead = host.audio === "all" ? 1800 : 400;
+  clearTimeout(host.prepTimer);
+  // まず全員の端末で準備（広告などを済ませる）→ そろったら hostStartQ で一斉に流す
   net.update(host.path, {
     phase: "q",
     q: {
       n: host.i + 1, id: s.id, start: s.start, title: s.title, choices, answer,
-      status: "playing", buzzer: null, locked: null, result: null, pick: null,
-      pb: { token: ++host.token, state: "play", from: s.start, at: net.now() + lead, until: host.limit ? s.start + host.limit : null },
+      status: "prep", buzzer: null, locked: null, result: null, pick: null,
     },
   });
 }
@@ -509,7 +552,11 @@ function renderHost(room) {
   } else {
     $("#host-answer").textContent = q.title;
     const head = `第${q.n}問 / ${room.total}　`;
-    if (q.status === "playing") {
+    if (q.status === "prep") {
+      const all = Object.entries(room.players || {}).filter(([id, p]) => p.on && id !== me.id);
+      const ready = room.audio === "all" ? `（準備できた人 ${all.length - prepWaiting(room).length}/${all.length}）` : "";
+      st.textContent = head + `⏳ 準備中…${ready}`;
+    } else if (q.status === "playing") {
       const lim = room.limit ? `（${room.limit}秒）` : "";
       st.textContent = head + (q.result && !q.result.ok ? `${nameOf(room, q.result.pid)}さん不正解… 再開${lim}` : `♪ 早押し受付中${lim}`);
     } else if (q.status === "buzzed") {
@@ -520,8 +567,8 @@ function renderHost(room) {
     next.textContent = last ? "結果発表へ" : "次の問題を流す";
     next.disabled = q.status !== "done";
   }
-  stage(true, { reveal: !!q?.pb?.reveal, playing: q?.status === "playing", text: q?.status === "buzzed" ? "🔔" : q ? "♪" : "待機中" });
-  const noPb = !q || q.status === "buzzed";
+  stage(true, { reveal: !!q?.pb?.reveal, playing: q?.status === "playing", text: q?.status === "buzzed" ? "🔔" : q?.status === "prep" ? "準備中" : q ? "♪" : "待機中" });
+  const noPb = !q || q.status === "buzzed" || q.status === "prep";
   ["#host-replay", "#host-pause", "#host-resume"].forEach((id) => ($(id).disabled = noPb));
   $("#host-more").disabled = !q || q.status !== "playing";
   $("#host-pass").disabled = !q || q.status === "done";
@@ -585,11 +632,17 @@ function onPlayerRoom(room) {
   if (!room) { toast("部屋がなくなりました"); return show("home"); }
   if (room.phase === "end") return showFinal(room);
   const q = room.q;
+  // 全員の端末で鳴らすときは、問題の前に自分の端末で準備して「準備OK」を知らせる
+  if (room.audio === "all" && q?.status === "prep" && pl.prepN !== q.n) {
+    pl.prepN = q.n;
+    sync.token = null; clearTimeout(sync.timer); clearClip();
+    yt.prepare(q.id, q.start).then(() => net.update(pl.path, { [`players/${me.id}/ready`]: q.n }));
+  }
   applyPlayback(room, room.audio === "all");
   renderPlayers($("#pl-players"), room, { meId: me.id });
   $("#pl-q").textContent = q ? `第${q.n}問 / ${room.total}` : "";
   // 出題者の端末だけで鳴らすときは、回答者の画面に動画は出さない
-  stage(room.audio === "all", { reveal: !!q?.pb?.reveal, playing: q?.status === "playing", text: q?.status === "buzzed" ? "🔔" : "♪" });
+  stage(room.audio === "all", { reveal: !!q?.pb?.reveal, playing: q?.status === "playing", text: q?.status === "buzzed" ? "🔔" : q?.status === "prep" ? "準備中" : "♪" });
   renderAnswer(room, PL_UI, pl, pl.path);
 }
 const PL_UI = { st: "#pl-status", buzz: "#pl-buzz", timer: "#pl-timer", ch: "#pl-choices" };
@@ -603,6 +656,9 @@ function renderAnswer(room, ui, stt, path) {
   timer.textContent = "";
   if (!q) {
     st.textContent = "出題者が始めるのを待っています…";
+    buzz.disabled = true; ch.innerHTML = "";
+  } else if (q.status === "prep") {
+    st.textContent = "⏳ 準備中… まもなく流れます";
     buzz.disabled = true; ch.innerHTML = "";
   } else if (q.status === "playing") {
     st.textContent = locked ? (q.result?.pid === me.id ? "✕ 不正解… この問題はもう押せません" : "この問題はもう押せません") : q.result && !q.result.ok ? `${nameOf(room, q.result.pid)}さん不正解！ チャンス` : "わかったら早押し！";

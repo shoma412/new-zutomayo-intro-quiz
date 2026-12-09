@@ -30,9 +30,41 @@ export async function createPlayer(elId) {
     });
   });
   let current = null;
+  let prepIv = 0;
+  const cancelPrep = () => { clearInterval(prepIv); prepIv = 0; };
   return {
+    // 問題の前の準備：音を消して読み込み、広告があれば済ませて、本編が流れはじめたら start に戻して止める。
+    // こうしておくと、本番の play() では広告なしですぐ鳴る。準備できたら（または20秒で）resolve。
+    prepare(id, start) {
+      cancelPrep();
+      wantPlay = true;
+      current = id;
+      p.mute();
+      p.loadVideoById({ videoId: id, startSeconds: start });
+      return new Promise((res) => {
+        const t0 = Date.now();
+        let last = null, moves = 0;
+        prepIv = setInterval(() => {
+          const playing = p.getPlayerState() === YT.PlayerState.PLAYING;
+          const t = p.getCurrentTime() || 0;
+          // 本編の位置が start 付近から実際に進んでいれば「本編が流れている」
+          if (playing && last != null && t > last && t >= start - 0.5) moves++;
+          else if (!playing) moves = 0;
+          last = t;
+          const ok = moves >= 2;
+          if (ok || Date.now() - t0 > 20000) {
+            cancelPrep();
+            wantPlay = false;
+            p.pauseVideo();
+            p.seekTo(start, true);
+            res(ok);
+          }
+        }, 50);
+      });
+    },
     // id の start 秒から再生
     play(id, start) {
+      cancelPrep();
       wantPlay = true;
       if (current !== id) {
         current = id;
@@ -51,7 +83,7 @@ export async function createPlayer(elId) {
       p.cueVideoById({ videoId: id, startSeconds: start });
     },
     pause() { wantPlay = false; p.pauseVideo(); },
-    stop() { wantPlay = false; p.stopVideo(); current = null; },
+    stop() { cancelPrep(); wantPlay = false; p.stopVideo(); current = null; },
     time: () => p.getCurrentTime() || 0,
     playing: () => p.getPlayerState() === YT.PlayerState.PLAYING,
     // スマホで最初の1回はタップ操作の中で鳴らしておかないと、あとから自動で鳴らせない
