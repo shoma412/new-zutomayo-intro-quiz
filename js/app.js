@@ -174,7 +174,7 @@ function startSolo() {
 async function nextSolo() {
   clearInterval(solo.tick);
   clearClip();
-  $("#solo-replay").hidden = true;
+  $("#solo-extra").hidden = true;
   solo.i++;
   if (solo.i >= solo.qs.length) return endSolo();
   const s = solo.qs[solo.i];
@@ -207,7 +207,7 @@ function soloBuzz() {
     clearInterval(solo.tick);
     clearClip();
     yt.pause();
-    $("#solo-replay").hidden = true;
+    $("#solo-extra").hidden = true;
     // 再生時間が決まっているときは「何秒聴いたか」ではなく「押すまでの速さ」で採点
     solo.elapsed = solo.limit
       ? (solo.t0 == null ? 0 : (performance.now() - solo.t0) / 1000)
@@ -220,13 +220,31 @@ function soloBuzz() {
     nextSolo();
   }
 }
+// もう少し再生する：今の位置から1秒だけ流す（無音だったとき・聞き逃したとき用）
+// 再生時間が「制限なし」のときは、止めずにそのまま流す
+const MORE_SEC = 1;
+function soloMore() {
+  if (solo.state !== "playing") return;
+  const s = solo.song;
+  // まだ一度も鳴っていない（読み込み直後など）なら開始位置から
+  const now = yt.time();
+  const from = now >= s.start - 0.3 && now < s.start + 600 ? now : s.start;
+  clearClip();
+  yt.play(s.id, from);
+  stage(true, { playing: true, text: "♪" });
+  if (!solo.limit) return;
+  stopAt(from, from + MORE_SEC,
+    () => stage(true, { text: "わかった？" }),
+    () => { solo.t0 ??= performance.now(); });
+}
 // 曲を頭から流す（再生時間が決まっていればその秒数で止める）
 function soloPlayClip() {
   const s = solo.song;
   yt.play(s.id, s.start);
   stage(true, { playing: true, text: "♪" });
+  $("#solo-extra").hidden = false;
+  $("#solo-replay").hidden = !solo.limit;
   if (!solo.limit) return;
-  $("#solo-replay").hidden = false;
   stopAt(s.start, s.start + solo.limit,
     () => stage(true, { text: "わかった？" }),
     () => { solo.t0 ??= performance.now(); }); // 最初に鳴った瞬間から計る（聴き直しても計り直さない）
@@ -1227,6 +1245,7 @@ $("#btn-solo").onclick = () => show("solo-setup");
 $("#solo-start").onclick = startSolo;
 $("#solo-buzz").onclick = soloBuzz;
 $("#solo-replay").onclick = () => { if (solo.state === "playing") soloPlayClip(); };
+$("#solo-more").onclick = soloMore;
 $("#solo-again").onclick = startSolo;
 $("#btn-host").onclick = () => show("host-setup");
 $("#host-create").onclick = createRoom;

@@ -55,7 +55,13 @@
   <section class="view" id="solo" hidden>
     <div class="hud"><span id="solo-count"></span><span id="solo-score"></span></div>
     <button class="buzz" id="solo-buzz">▶ 再生</button>
-    <button class="ghost small replay" id="solo-replay" hidden>↻ もう一度聴く</button>
+    <div class="soloextra" id="solo-extra" hidden>
+      <div class="row">
+        <button class="ghost" id="solo-more">＋ もう少し再生する</button>
+        <button class="ghost" id="solo-replay" hidden>↻ もう一度聴く</button>
+      </div>
+      <p class="note">音が流れなかったとき・聞き取れなかったときは「もう少し再生する」で、今の位置から1秒だけ流せます。</p>
+    </div>
     <div class="choices" id="solo-choices"></div>
     <p class="feedback" id="solo-feedback"></p>
   </section>

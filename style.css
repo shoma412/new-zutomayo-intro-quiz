@@ -368,3 +368,9 @@ kbd { font: 11px/1 ui-monospace, monospace; border: 1px solid var(--line); borde
   #player .buzz { min-height: 240px; font-size: 40px; }
   #player .choices button { padding: 22px 18px; font-size: 20px; }
 }
+
+/* ソロ：早押しの下の「もう少し再生する」 */
+.soloextra { margin-top: 12px; }
+.soloextra .row { margin-top: 0; }
+.soloextra .row button { flex: 1 1 200px; }
+.soloextra .note { margin: 6px 2px 0; font-size: 12px; }
