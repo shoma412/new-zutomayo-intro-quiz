@@ -355,7 +355,7 @@ async function createRoom() {
     while (await net.get(`rooms/${code}/phase`));
     host.code = code;
     host.path = `rooms/${code}`;
-    host.audio = document.querySelector("input[name=audio]:checked").value;
+    host.audio = "host"; // 広告で端末ごとにずれるので、鳴らすのは出題者の端末だけにした
     host.limit = clipSec(+$("#host-limit").value);
     host.join = $("#host-join").checked;
     host.auto = $("#host-auto").checked;
