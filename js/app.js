@@ -49,6 +49,31 @@ document.querySelectorAll("select.limit").forEach((sel) => {
   if (!sel.value) sel.value = "0";
   sel.onchange = () => store.set("zq-limit", +sel.value);
 });
+// ---------- 点数（ソロもマルチも共通） ----------
+// 点数 = 速さの点 × 聴いた長さの倍率
+//   速さの点：音が鳴りはじめてから押すまでの秒数（0.01秒単位）。10000点から0.01秒ごとに6点減る（最低1000点）
+//   倍率　　：聴いた音の長さ（再生時間＋もう少し再生・おかわりの分）が短いほど高い。
+//             5秒で×1.00、1秒で×1.81、0.3秒で×2.42、0.1秒以下で×2.98（最大×3、最小×0.5）
+//             「制限なし」は押すまでに聴いた秒数で決まる
+//   もう少し再生（ソロ）：聴く長さが1秒増えるうえ、1回ごとにさらに×0.95
+//             → 最初から長い再生時間を選んだときより少しだけ低くなる
+//   不正解・時間切れ：その倍率での最高点の4割を減点（4択の当てずっぽうは平均すると損になる）
+// 数値は tools/score_sim.py でシミュレーションして決めた
+const SCORE = { max: 10000, min: 1000, perSec: 600, k: 0.35, refSec: 5, multMin: 0.5, multMax: 3, floorSec: 0.1, wrongRate: 0.4, moreSec: 1, moreRate: 0.95 };
+const roundTo = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
+const speedPoints = (sec) => Math.max(SCORE.min, Math.round(SCORE.max - roundTo(Math.max(0, sec)) * SCORE.perSec));
+const heardMult = (sec) => Math.max(SCORE.multMin, Math.min(SCORE.multMax, 1 + SCORE.k * Math.log2(SCORE.refSec / Math.max(SCORE.floorSec, sec))));
+// limit: 再生時間（0=制限なし） / sec: 押すまでの秒数 / extra: もう少し再生・おかわりで足された秒数
+// more: ソロの「もう少し再生」の回数 / free: 出題者が「続きから」で止めずに流した
+function scoreFor({ ok, limit, sec, extra = 0, more = 0, free = false }) {
+  let heard = (limit || 0) + extra;
+  if (!limit || free) heard = Math.max(heard, sec);
+  const mult = roundTo(heardMult(heard) * SCORE.moreRate ** more);
+  const pts = ok ? Math.round(speedPoints(sec) * mult) : -Math.round(SCORE.wrongRate * SCORE.max * heardMult(heard));
+  return { pts, mult, heard: roundTo(heard) };
+}
+const signed = (n) => (n > 0 ? `+${n}` : `${n}`);
+
 // クイズ（ひとり・部屋）の再生時間：スライドバーでも、数字の入力でも決められる（0.01秒単位）
 // 保存：zq-limit2 = { sec, none }。none（制限なし）のときは 0 として扱う
 const LIM = { min: 0.05, max: 60, def: 1 };
@@ -56,14 +81,22 @@ const roundSec = (v) => Math.round(v * 100) / 100;
 function setupLimit(root) {
   const range = root.querySelector(".lim-range"), input = root.querySelector(".lim-input"), none = root.querySelector(".lim-none");
   const saved = store.get("zq-limit2", { sec: LIM.def, none: false });
+  const hint = root.querySelector(".lim-hint");
+  // 短いほど点の倍率が高いことを、その場で見せる
+  const showHint = () => {
+    if (none.checked) { hint.textContent = "点の倍率：押すまでに聴いた秒数で決まる（すぐ押すほど高い）"; return; }
+    const m = heardMult(+input.value || LIM.def);
+    hint.textContent = `点の倍率 ×${m.toFixed(2)}（短いほど高い／5秒で×1.00）`;
+  };
   const show = (sec) => {
     input.value = sec.toFixed(2);
     range.value = String(Math.min(+range.max, Math.max(+range.min, sec)));
+    showHint();
   };
-  const save = () => store.set("zq-limit2", { sec: +input.value || LIM.def, none: none.checked });
+  const save = () => { store.set("zq-limit2", { sec: +input.value || LIM.def, none: none.checked }); showHint(); };
   show(saved.sec || LIM.def);
   none.checked = !!saved.none;
-  const lock = () => { range.disabled = input.disabled = none.checked; root.classList.toggle("off", none.checked); };
+  const lock = () => { range.disabled = input.disabled = none.checked; root.classList.toggle("off", none.checked); showHint(); };
   lock();
   range.oninput = () => { show(roundSec(+range.value)); save(); };
   input.oninput = () => { const v = +input.value; if (v >= LIM.min && v <= LIM.max) { range.value = String(Math.min(+range.max, Math.max(+range.min, v))); save(); } };
@@ -177,17 +210,9 @@ if (!isOnline()) {
 // =====================================================
 // ソロ
 // =====================================================
-// ---------- 点数（ソロもマルチも共通） ----------
-// 正解：速く押すほど高得点（音が鳴りはじめてから押すまでの秒数で決まる。0.01秒ごとに6点ずつ差がつく）
-// 不正解（時間切れも）：減点
-// ソロの「もう少し再生する」：減点はしないが、押すたびにもらえる点が減る
-const SCORE = { max: 10000, min: 1000, perSec: 600, wrong: -2000, moreRate: 0.8 };
-// 秒数は0.01秒単位にそろえてから計算する
-const speedPoints = (sec) => Math.max(SCORE.min, Math.round(SCORE.max - Math.round(Math.max(0, sec) * 100) / 100 * SCORE.perSec));
-const signed = (n) => (n > 0 ? `+${n}` : `${n}`);
 
 const solo = {};
-const soloBest = () => store.get("zq-best2", 0); // 点数のつけ方を変えたので、前の自己ベストとは別に記録
+const soloBest = () => store.get("zq-best3", 0); // 点数のつけ方を変えたので、前の自己ベストとは別に記録
 
 function startSolo() {
   if (activeSongs().length < 4) return toast("曲が4曲以上必要です");
@@ -263,7 +288,8 @@ function soloMore() {
   const from = now >= s.start - 0.3 && now < s.start + 600 ? now : s.start;
   clearClip();
   solo.more++;
-  $("#solo-more").textContent = `＋ もう少し再生する（もらえる点 ×${Math.round(SCORE.moreRate ** solo.more * 100) / 100}）`;
+  const now2 = scoreFor({ ok: true, limit: solo.limit, sec: 0, extra: solo.more * SCORE.moreSec, more: solo.more });
+  $("#solo-more").textContent = `＋ もう少し再生する（いまの倍率 ×${now2.mult.toFixed(2)}）`;
   yt.play(s.id, from);
   stage(true, { playing: true, text: "♪" });
   if (!solo.limit) return;
@@ -288,15 +314,15 @@ function soloAnswer(idx) {
   if (solo.state !== "answering") return;
   solo.state = "result";
   const ok = idx === solo.answer;
-  const rate = SCORE.moreRate ** solo.more;
-  const pts = ok ? Math.round(speedPoints(solo.elapsed) * rate) : SCORE.wrong;
+  const sc = scoreFor({ ok, limit: solo.limit, sec: solo.elapsed, extra: solo.more * SCORE.moreSec, more: solo.more });
+  const pts = sc.pts, rate = sc.mult;
   solo.score += pts;
   solo.log.push({ title: solo.song.title, ok, t: solo.elapsed, pts });
   markChoices($("#solo-choices"), idx, solo.answer);
   const fb = $("#solo-feedback");
   fb.className = "feedback " + (ok ? "ok" : "ng");
-  const moreNote = solo.more ? `（もう少し再生 ${solo.more}回で ×${Math.round(rate * 100) / 100}）` : "";
-  fb.textContent = ok ? `正解！ ${solo.elapsed.toFixed(2)}秒で ${signed(pts)}点${moreNote}` : `ざんねん… ${signed(pts)}点　正解は「${solo.song.title}」`;
+  const moreNote = solo.more ? `（もう少し再生 ${solo.more}回込み）` : "";
+  fb.textContent = ok ? `正解！ ${solo.elapsed.toFixed(2)}秒・×${rate.toFixed(2)}で ${signed(pts)}点${moreNote}` : `ざんねん… ${signed(pts)}点　正解は「${solo.song.title}」`;
   $("#solo-score").textContent = `${solo.score} 点`;
   stage(true, { reveal: true });
   yt.resume();
@@ -306,7 +332,7 @@ function soloAnswer(idx) {
 }
 function endSolo() {
   const best = soloBest();
-  if (solo.score > best) store.set("zq-best2", solo.score);
+  if (solo.score > best) store.set("zq-best3", solo.score);
   show("solo-end");
   const correct = solo.log.filter((l) => l.ok).length;
   $("#solo-result").innerHTML = `${solo.score}<small style="font-size:16px"> 点</small>`;
@@ -516,23 +542,21 @@ async function judge(pick) {
   const pid = q.buzzer;
   const pos = q.pb.from;
   const cur = room.players?.[pid]?.score || 0;
-  if (pick === q.answer) {
-    // 曲が流れはじめてから押すまでの秒数（押した人の端末の時刻があればそれを使う）
-    const sec = ((q.buzzT || q.buzzedAt) - (q.playAt || q.buzzedAt)) / 1000;
-    const pts = speedPoints(sec);
-    await net.update(host.path, { [`players/${pid}/score`]: cur + pts });
-    return finishQ({ pid, ok: true, pick, pts, sec: (Math.round(sec * 100) / 100).toFixed(2) });
-  }
-  await net.update(host.path, { [`players/${pid}/score`]: cur + SCORE.wrong });
+  // 曲が流れはじめてから押すまでの秒数（押した人の端末の時刻があればそれを使う）
+  const sec = Math.max(0, ((q.buzzT || q.buzzedAt) - (q.playAt || q.buzzedAt)) / 1000);
+  const ok = pick === q.answer;
+  const sc = scoreFor({ ok, limit: room.limit, sec, extra: q.extra || 0, free: !!q.free });
+  await net.update(host.path, { [`players/${pid}/score`]: cur + sc.pts });
+  if (ok) return finishQ({ pid, ok: true, pick, pts: sc.pts, mult: sc.mult, sec: roundTo(sec).toFixed(2) });
   const locked = { ...(q.locked || {}), [pid]: true };
   const remaining = Object.entries(room.players || {}).filter(([id, p]) => p.on && !locked[id]);
-  if (!remaining.length) return finishQ({ pid, ok: false, pick, pts: SCORE.wrong }, locked);
+  if (!remaining.length) return finishQ({ pid, ok: false, pick, pts: sc.pts }, locked);
   // 不正解：その人はこの問題では押せなくなり、曲を再開
   // （再生時間が決まっているときは、もう一度頭から○秒流す）
   const at = net.now() + 900;
   await net.update(host.path + "/q", {
     status: "playing", buzzer: null, buzzedAt: null, buzzT: null, pick: null, locked, playAt: at,
-    result: { pid, ok: false, pick, pts: SCORE.wrong },
+    result: { pid, ok: false, pick, pts: sc.pts },
     pb: room.limit
       ? { token: ++host.token, state: "play", from: q.start, at, until: q.start + room.limit }
       : { token: ++host.token, state: "play", from: pos, at, until: null },
@@ -581,6 +605,8 @@ function hostPause() {
 function hostResume() {
   const q = host.room?.q;
   if (!q || q.status === "buzzed") return;
+  // 問題中に止めずに流したら、押すまでに聴いた秒数で倍率を決める
+  if (q.status === "playing") net.update(host.path + "/q", { free: true });
   hostSetPb({ state: "play", from: yt.time(), until: null, reveal: q.status === "done" });
 }
 // おかわり：今止まっている位置から、もう1回ぶん（再生時間の秒数）だけ流す
@@ -589,6 +615,8 @@ function hostMore() {
   const q = host.room?.q;
   if (!q || q.status !== "playing") return;
   const from = yt.time();
+  // おかわりで聴いた分は、倍率を決める「聴いた長さ」に足す
+  net.update(host.path + "/q", { extra: roundTo((q.extra || 0) + moreSec()) });
   hostSetPb({ state: "play", from, until: from + moreSec() });
 }
 function hostSetPb(pb) {
@@ -627,11 +655,11 @@ function renderHost(room) {
       st.textContent = head + `⏳ 準備中…${ready}`;
     } else if (q.status === "playing") {
       const lim = room.limit ? `（${room.limit}秒）` : "";
-      st.textContent = head + (q.result && !q.result.ok ? `${nameOf(room, q.result.pid)}さん不正解（${signed(q.result.pts ?? SCORE.wrong)}点）… 再開${lim}` : `♪ 早押し受付中${lim}`);
+      st.textContent = head + (q.result && !q.result.ok ? `${nameOf(room, q.result.pid)}さん不正解（${signed(q.result.pts ?? 0)}点）… 再開${lim}` : `♪ 早押し受付中${lim}`);
     } else if (q.status === "buzzed") {
       st.textContent = head + `🔔 ${nameOf(room, q.buzzer)}さんが回答中…`;
     } else if (q.status === "done") {
-      st.textContent = head + (q.result?.ok ? `⭕ ${nameOf(room, q.result.pid)}さん正解！ ${q.result.sec ?? "?"}秒で ${signed(q.result.pts)}点「${q.title}」` : `答えは「${q.title}」`);
+      st.textContent = head + (q.result?.ok ? `⭕ ${nameOf(room, q.result.pid)}さん正解！ ${q.result.sec ?? "?"}秒・×${q.result.mult ?? "?"}で ${signed(q.result.pts)}点「${q.title}」` : `答えは「${q.title}」`);
     }
     next.textContent = last ? "結果発表へ" : "次の問題を流す";
     next.disabled = q.status !== "done";
@@ -730,7 +758,7 @@ function renderAnswer(room, ui, stt, path) {
     st.textContent = "⏳ 準備中… まもなく流れます";
     buzz.disabled = true; ch.innerHTML = "";
   } else if (q.status === "playing") {
-    st.textContent = locked ? (q.result?.pid === me.id ? `✕ 不正解… ${signed(q.result.pts ?? SCORE.wrong)}点　この問題はもう押せません` : "この問題はもう押せません") : q.result && !q.result.ok ? `${nameOf(room, q.result.pid)}さん不正解！ チャンス` : "わかったら早押し！";
+    st.textContent = locked ? (q.result?.pid === me.id ? `✕ 不正解… ${signed(q.result.pts ?? 0)}点　この問題はもう押せません` : "この問題はもう押せません") : q.result && !q.result.ok ? `${nameOf(room, q.result.pid)}さん不正解！ チャンス` : "わかったら早押し！";
     buzz.disabled = locked || !!q.buzzer;
     ch.innerHTML = "";
   } else if (q.status === "buzzed") {
@@ -757,8 +785,8 @@ function renderAnswer(room, ui, stt, path) {
     buzz.disabled = true;
     const r = q.result;
     st.textContent = r?.ok
-      ? (r.pid === me.id ? `⭕ 正解！ ${r.sec ?? "?"}秒で ${signed(r.pts)}点「${q.title}」` : `${nameOf(room, r.pid)}さん正解！（${signed(r.pts)}点）「${q.title}」`)
-      : (r?.pid === me.id ? `✕ 不正解… ${signed(r.pts ?? SCORE.wrong)}点　答えは「${q.title}」` : `答えは「${q.title}」`);
+      ? (r.pid === me.id ? `⭕ 正解！ ${r.sec ?? "?"}秒・×${r.mult ?? "?"}で ${signed(r.pts)}点「${q.title}」` : `${nameOf(room, r.pid)}さん正解！（${signed(r.pts)}点）「${q.title}」`)
+      : (r?.pid === me.id ? `✕ 不正解… ${signed(r.pts ?? 0)}点　答えは「${q.title}」` : `答えは「${q.title}」`);
     if (r?.pid === me.id && ch.children.length) markChoices(ch, r.pick, q.answer);
     else ch.innerHTML = "";
   }
