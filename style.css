@@ -24,8 +24,8 @@ body {
 
 /* ---------- 背景：ドットの夜景（PC は横長、スマホは縦長の画像）＋ チラチラする星 ---------- */
 #bg { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden;
-  background: url("images/bg-pc.png") center bottom / cover no-repeat; }
-@media (orientation: portrait) { #bg { background-image: url("images/bg-sp.png"); } }
+  background: url("images/bg-pc.jpg") center bottom / cover no-repeat; }
+@media (orientation: portrait) { #bg { background-image: url("images/bg-sp.jpg"); } }
 /* 文字が読みやすいように、まん中だけ少し暗く */
 #bg::after { content: ""; position: absolute; inset: 0;
   background: radial-gradient(ellipse 70% 55% at 50% 45%, rgba(7, 6, 26, .45), transparent 75%); }
