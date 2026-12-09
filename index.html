@@ -29,8 +29,11 @@
       <button class="big" id="btn-solo">ひとりで遊ぶ<small>再生時間を選べる・速いほど高得点</small></button>
       <button class="big" id="btn-host">部屋を作る<small>出題者になる</small></button>
       <button class="big" id="btn-join">部屋に入る<small>回答者になる</small></button>
-      <button class="ghost" id="btn-settings">曲の設定</button>
-      <button class="ghost devbtn" id="btn-dev" hidden>🛠 開発者モード（曲の開始位置を決める）</button>
+      <button class="ghost devbtn" id="btn-dev">🛠 開発者モード</button>
+      <form class="devlock" id="dev-lock" hidden>
+        <input type="password" id="dev-pass" placeholder="パスワード" autocomplete="off">
+        <button class="ghost" id="dev-pass-go">開く</button>
+      </form>
     </div>
     <p class="note" id="home-note"></p>
   </section>

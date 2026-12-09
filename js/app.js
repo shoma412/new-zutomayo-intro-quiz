@@ -89,7 +89,8 @@ const clearClip = () => { clearInterval(clipTimer); clearTimeout(clipTimeout); }
 // ブラウザに保存されるのは、そのブラウザの「曲の設定」で手で変えた分だけ（上書き）。
 let BASE = SONGS.map((s) => ({ ...s }));
 function buildSongs() {
-  const saved = store.get("zq-songs", null) || [];
+  // 「曲の設定」画面をなくしたので、ブラウザに残っている古い上書きは使わない（全員 songs.js の設定で遊ぶ）
+  const saved = [];
   const byId = new Map(saved.map((s) => [s.id, s]));
   const out = BASE.map((b) => {
     const s = { ...b, off: !!b.disabled };
@@ -131,7 +132,7 @@ const solo = {};
 const soloBest = () => store.get("zq-best", 0);
 
 function startSolo() {
-  if (activeSongs().length < 4) return toast("曲が4曲以上必要です（曲の設定を確認）");
+  if (activeSongs().length < 4) return toast("曲が4曲以上必要です");
   solo.limit = clipSec(+$("#solo-limit").value);
   show("solo");
   solo.qs = shuffle(activeSongs()).slice(0, +$("#solo-total").value);
@@ -299,7 +300,7 @@ const host = {};
 const ANSWER_SEC = 10;
 
 async function createRoom() {
-  if (activeSongs().length < 4) return toast("曲が4曲以上必要です（曲の設定を確認）");
+  if (activeSongs().length < 4) return toast("曲が4曲以上必要です");
   const btn = $("#host-create"); btn.disabled = true;
   try {
     await getNet();
@@ -952,8 +953,27 @@ function exportSongs() {
 // 開発者モード（手元専用：開始位置を決めて js/songs.js に直接保存する）
 // =====================================================
 const dev = { i: 0, api: false, saveTimer: 0, listening: false };
-const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
-if (isLocal || new URLSearchParams(location.search).has("dev")) $("#btn-dev").hidden = false;
+// 開くにはパスワードが必要（ページのソースにはハッシュ値だけ置く）
+// ※ ブラウザ側だけのカギなので「友達がうっかり触らない」程度の守り
+const DEV_HASH = "02378d091ab302b4b1a43575cf5682d8109cd4566a0a8d257be41d2375ebd35b";
+async function sha256(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+$("#btn-dev").onclick = () => {
+  if (sessionStorage.getItem("zq-dev") === "1") return openDev();
+  $("#dev-lock").hidden = false;
+  $("#dev-pass").focus();
+};
+$("#dev-lock").onsubmit = async (e) => {
+  e.preventDefault();
+  const pass = $("#dev-pass");
+  if ((await sha256(pass.value)) !== DEV_HASH) { toast("パスワードが違います"); pass.select(); return; }
+  sessionStorage.setItem("zq-dev", "1"); // このタブを閉じるまでは聞かない
+  pass.value = "";
+  $("#dev-lock").hidden = true;
+  openDev();
+};
 // 「聴く長さ」はクイズの再生時間とは別に覚えておく
 $("#dev-len").innerHTML =
   [0.1, 0.2, 0.3, 0.4, 0.5, 0.7, 1, 1.5, 2, 3].map((v) => `<option value="${v}">${v}秒</option>`).join("") +
@@ -1099,7 +1119,7 @@ function devKeys(e) {
 // =====================================================
 // ボタンの割り当て
 // =====================================================
-$("#btn-dev").onclick = openDev;
+
 $("#dev-play").onclick = devPlay;
 $("#dev-listen").onclick = devListen;
 $("#dev-find").onclick = devFind;
@@ -1134,7 +1154,7 @@ $("#join-go").onclick = joinRoom;
 $("#join-name").value = me.name;
 $("#pl-buzz").onclick = playerBuzz;
 $("#pl-sound").onclick = () => yt?.resume();
-$("#btn-settings").onclick = openSettings;
+// 「曲の設定」画面はトップから外した（曲は開発者モードで決める）
 $("#set-stop").onclick = () => { stopListening(); clearClip(); yt?.pause(); };
 $("#det-all").onclick = () => detectSongs(songs.filter((s) => !s.off && (!$("#det-only-new").checked || !s.mark || s.mark === "miss")));
 $("#det-cancel").onclick = () => { det.cancel = true; };

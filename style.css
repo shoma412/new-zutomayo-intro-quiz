@@ -215,6 +215,8 @@ input:focus, select:focus { outline: 2px solid var(--accent2); outline-offset: 1
 
 /* 開発者モード */
 .devbtn { border-style: dashed; color: var(--muted); }
+.devlock { display: flex; gap: 8px; }
+.devlock input { flex: 1; min-width: 0; }
 .devhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .devhead .pill { margin-left: 0; color: var(--accent2); border-color: var(--accent2); }
 #dev-progress { color: var(--accent); font-weight: 700; font-size: 14px; }
