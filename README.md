@@ -18,6 +18,7 @@
   - スマホで再生するとYouTubeの広告が入って全員の再生がずれるため、「全員の端末で鳴らす」はなくした
   - **出題者は YouTube Premium 推奨**。出題者のブラウザで YouTube にログインしておくと広告が入らない（広告が出た場合も、問題の前の「準備中」に済ませてから流れる）
 - PCではスペースキーでも早押しできる
+- **ランキング**：ひとりで遊ぶを最後まで遊ぶと、ニックネームを付けて登録できる。問題数（5・10・15・20問）ごとに分かれていて、1つの端末につき自分の最高点だけが残る。トップの「🏆 ランキング」からも見られる
 - **点数（ソロもマルチも同じ）**：点数 = 速さの点 × 聴いた長さの倍率
   - 速さの点：音が鳴りはじめてから押すまでの秒数（0.01秒単位）。10000点から0.01秒ごとに6点減る（最低1000点）
   - 倍率：聴いた長さが短いほど高い。0.1秒 ×2.98／0.3秒 ×2.42／0.5秒 ×2.16／1秒 ×1.81／2秒 ×1.46／3秒 ×1.26／5秒 ×1.00／10秒 ×0.65（最低 ×0.50）
@@ -55,7 +56,16 @@
        "rooms": {
          "$room": { ".read": true, ".write": true }
        },
-       "songs": { ".read": true, ".write": true }
+       "songs": { ".read": true, ".write": true },
+       "ranking": {
+         ".read": true,
+         "$count": {
+           "$player": {
+             ".write": true,
+             ".validate": "newData.hasChildren(['name', 'score']) && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 12 && newData.child('score').isNumber() && newData.child('score').val() <= 600000"
+           }
+         }
+       }
      }
    }
    ```
@@ -90,6 +100,7 @@
 
 > パスワードはブラウザ側だけで確かめる簡単なカギです（友達がうっかり触らないため）。
 > もし設定を荒らされたら、Firebase の Realtime Database の画面で `songs` を削除すれば `js/songs.js` の値に戻ります。
+> ランキングの記録を消したいときは、同じ画面で `ranking` の中の該当する行を削除してください（全部消すなら `ranking` ごと）。
 
 `tools/` フォルダは手元専用です（GitHub に置いても害はありません）。
 

@@ -383,3 +383,14 @@ kbd { font: 11px/1 ui-monospace, monospace; border: 1px solid var(--line); borde
 .lim-input { width: 96px; text-align: right; font-size: 18px; font-weight: 700; }
 .limitctl .check { margin-top: 8px; }
 .limitctl.off .limitrow { opacity: .4; }
+
+/* ランキング */
+.rankform { margin: 18px 0 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.03); }
+.rankform .row { display: flex; gap: 8px; }
+.rankform input { flex: 1; min-width: 0; }
+.rankform.done .row { display: none; }
+.rankhead { margin: 18px 0 4px; font-size: 16px; }
+.ranking li.me { color: var(--accent); }
+.ranking small { color: var(--muted); }
+.ranktabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0 12px; }
+.ranktabs .on { border-color: var(--accent); color: var(--accent); }

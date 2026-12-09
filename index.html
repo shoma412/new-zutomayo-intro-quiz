@@ -30,6 +30,7 @@
       <button class="big" id="btn-solo">ひとりで遊ぶ<small>再生時間を選べる・速いほど高得点</small></button>
       <button class="big" id="btn-host">部屋を作る<small>出題者になる</small></button>
       <button class="big" id="btn-join">部屋に入る<small>回答者になる</small></button>
+      <button class="big" id="btn-rank">🏆 ランキング<small>ひとりで遊ぶの最高点（みんなの記録）</small></button>
       <button class="ghost devbtn" id="btn-dev">🛠 開発者モード</button>
       <form class="devlock" id="dev-lock" hidden>
         <input type="password" id="dev-pass" placeholder="パスワード" autocomplete="off">
@@ -78,7 +79,24 @@
     <h2>結果</h2>
     <p class="total" id="solo-result"></p>
     <ol class="log" id="solo-log"></ol>
+    <form class="rankform" id="rank-form">
+      <p class="note" id="rank-form-note">ランキングに登録する（ニックネームは12文字まで・自分の最高点だけが残ります）</p>
+      <div class="row">
+        <input id="rank-name" maxlength="12" placeholder="ニックネーム" autocomplete="nickname">
+        <button class="ghost" id="rank-save">登録</button>
+      </div>
+    </form>
+    <h3 class="rankhead" id="solo-rank-head"></h3>
+    <ol class="ranking" id="solo-rank"></ol>
     <div class="row"><button class="big" id="solo-again">もう一度</button></div>
+  </section>
+
+  <!-- ランキング -->
+  <section class="view" id="rank" hidden>
+    <h2>🏆 ランキング</h2>
+    <p class="note">「ひとりで遊ぶ」の最高点。問題数ごとに分かれています（1人1つ、自分の最高点だけ）。</p>
+    <div class="ranktabs" id="rank-tabs"></div>
+    <ol class="ranking" id="rank-list"></ol>
   </section>
 
   <!-- 部屋づくり -->

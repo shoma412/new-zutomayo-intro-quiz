@@ -218,7 +218,8 @@ function startSolo() {
   if (activeSongs().length < 4) return toast("曲が4曲以上必要です");
   solo.limit = readLimit("#solo-limit");
   show("solo");
-  solo.qs = shuffle(activeSongs()).slice(0, +$("#solo-total").value);
+  solo.total = +$("#solo-total").value; // ランキングの区分（再生できない曲を飛ばして問題数が減っても、選んだ数で記録）
+  solo.qs = shuffle(activeSongs()).slice(0, solo.total);
   solo.i = -1; solo.score = 0; solo.log = [];
   leaveView = () => { clearInterval(solo.tick); clearClip(); yt?.stop(); stage(false); onYtError = () => {}; };
   onYtError = () => {
@@ -339,7 +340,73 @@ function endSolo() {
   $("#solo-log").innerHTML =
     solo.log.map((l) => `<li class="${l.ok ? "" : "ng"}">${esc(l.title)} <small>${l.ok ? `${l.t.toFixed(2)}秒 ${signed(l.pts)}` : `× ${signed(l.pts)}`}</small></li>`).join("") +
     `<p class="note">${correct} / ${solo.log.length} 問正解　${solo.score > best ? "🌙 自己ベスト更新！" : `自己ベスト ${best} 点`}</p>`;
+  // ランキング：最後まで遊んだときだけ登録できる
+  const full = solo.log.length === solo.qs.length && RANK_COUNTS.includes(solo.total);
+  $("#rank-form").hidden = !full;
+  $("#rank-form").classList.remove("done");
+  $("#rank-form-note").textContent = "ランキングに登録する（ニックネームは12文字まで・自分の最高点だけが残ります）";
+  $("#rank-save").disabled = false;
+  $("#rank-name").value = me.name || "";
+  $("#solo-rank-head").textContent = ""; $("#solo-rank").innerHTML = "";
+  if (full) showSoloRanking();
 }
+
+// ---------- ランキング（ひとりで遊ぶの最高点。Firebase の ranking/q{問題数}/{端末ID}） ----------
+// 1つの端末につき1件。前より高い点のときだけ上書きする（名前は毎回更新）
+const RANK_COUNTS = [5, 10, 15, 20];
+const RANK_TOP = 30;
+const rankId = store.get("zq-rid", "") || (() => { const id = Math.random().toString(36).slice(2, 12); store.set("zq-rid", id); return id; })();
+const fmtLimit = (v) => (v ? `${v}秒` : "制限なし");
+async function loadRanking(n) {
+  const n2 = await getNet();
+  const all = (await n2.get(`ranking/q${n}`)) || {};
+  return Object.entries(all).map(([id, r]) => ({ id, ...r })).filter((r) => typeof r.score === "number")
+    .sort((a, b) => b.score - a.score || (a.at || 0) - (b.at || 0));
+}
+function renderRanking(el, list, n) {
+  if (!list.length) { el.innerHTML = `<p class="note">まだ記録がありません。${n}問で遊んで最初の1人になろう</p>`; return; }
+  const mine = list.findIndex((r) => r.id === rankId);
+  const rows = list.slice(0, RANK_TOP).map((r, i) =>
+    `<li class="${r.id === rankId ? "me" : ""}"><b>${esc(r.name)}</b>　${r.score}点 <small>${r.correct ?? "?"}/${n}問・${fmtLimit(r.limit)}</small></li>`);
+  if (mine >= RANK_TOP) rows.push(`<p class="note">あなたは ${mine + 1}位（${list[mine].score}点）</p>`);
+  el.innerHTML = rows.join("");
+}
+const rankErr = (e) => /permission/i.test(String(e?.message || e)) ? "ランキングがまだ使えません（Firebase のルールに ranking を追加してください）" : "ランキングを読み込めませんでした";
+async function showSoloRanking() {
+  const n = solo.total;
+  $("#solo-rank-head").textContent = `${n}問ランキング`;
+  try { renderRanking($("#solo-rank"), await loadRanking(n), n); }
+  catch (e) { $("#solo-rank").innerHTML = `<p class="note">${rankErr(e)}</p>`; }
+}
+$("#rank-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const name = $("#rank-name").value.trim().slice(0, 12);
+  if (!name) { $("#rank-name").focus(); return toast("ニックネームを入れてください"); }
+  store.set("zq-name", name); me.name = name;
+  const n = solo.total, path = `ranking/q${n}/${rankId}`;
+  const btn = $("#rank-save"); btn.disabled = true;
+  try {
+    const n2 = await getNet();
+    const prev = await n2.get(path);
+    const entry = { name, score: solo.score, correct: solo.log.filter((l) => l.ok).length, limit: solo.limit, at: n2.now() };
+    if (!prev || solo.score > prev.score) await n2.set(path, entry);
+    else await n2.update(path, { name });
+    $("#rank-form-note").textContent = !prev || solo.score > prev.score ? "✅ 登録しました！" : `✅ 名前を更新しました（前の記録 ${prev.score}点 のほうが高いので、点数はそのまま）`;
+    $("#rank-form").classList.add("done");
+    showSoloRanking();
+  } catch (err) {
+    toast(rankErr(err)); btn.disabled = false;
+  }
+};
+let rankN = 10;
+function openRanking() {
+  show("rank");
+  $("#rank-tabs").innerHTML = RANK_COUNTS.map((n) => `<button class="ghost ${n === rankN ? "on" : ""}" data-n="${n}">${n}問</button>`).join("");
+  $("#rank-tabs").querySelectorAll("button").forEach((b) => (b.onclick = () => { rankN = +b.dataset.n; openRanking(); }));
+  $("#rank-list").innerHTML = `<p class="note">読み込み中…</p>`;
+  loadRanking(rankN).then((l) => renderRanking($("#rank-list"), l, rankN)).catch((e) => ($("#rank-list").innerHTML = `<p class="note">${rankErr(e)}</p>`));
+}
+$("#btn-rank").onclick = openRanking;
 
 function renderChoices(el, choices, onPick) {
   el.innerHTML = "";
