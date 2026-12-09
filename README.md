@@ -60,7 +60,7 @@
 
 ## 2. GitHub Pages で公開する
 
-1. GitHub で新しいリポジトリを作る（例: `zutomayo-quiz`、**Public**）
+1. GitHub で新しいリポジトリを作る（例: `new-zutomayo-intro-quiz`、**Public**）
 2. このフォルダの中身（`index.html` など）をリポジトリのいちばん上に置いて push する
 3. リポジトリの「Settings」→「Pages」→ Source を「Deploy from a branch」、Branch を `main` / `(root)` にして保存
 4. 1〜2分待つと `https://<ユーザー名>.github.io/new-zutomayo-intro-quiz/` で開けるようになる
