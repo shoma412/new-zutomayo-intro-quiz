@@ -119,6 +119,21 @@ const me = {
   name: store.get("zq-name", ""),
 };
 sessionStorage.setItem("zq-pid", me.id);
+
+// ---------- みんなの曲の設定（Firebase の songs/{動画ID}） ----------
+// 開発者モードで決めた開始位置・出す/出さないは Firebase に保存され、開いている全員にすぐ反映される。
+// Firebase に無い曲は js/songs.js の値のまま。
+const SONG_KEYS = ["start", "ok", "disabled"];
+function applyShared(shared) {
+  if (!shared) return;
+  for (const b of BASE) {
+    const o = shared[b.id];
+    if (!o) continue;
+    for (const k of SONG_KEYS) if (o[k] !== undefined) b[k] = o[k];
+  }
+  songs = buildSongs();
+}
+getNet().then((n) => n.watch("songs", applyShared)).catch((e) => console.warn("曲の設定を読み込めませんでした", e));
 $("#net-mode").textContent = isOnline() ? "オンライン" : "ローカルモード";
 if (!isOnline()) {
   $("#home-note").textContent =
@@ -990,9 +1005,9 @@ async function openDev() {
   $("#dev-jump").innerHTML = BASE.map((s, i) => `<option value="${i}">${i + 1}. ${esc(s.title)}</option>`).join("");
   const todo = BASE.findIndex((s) => !s.ok);
   dev.i = todo < 0 ? 0 : todo;
-  $("#dev-save").textContent = dev.api
-    ? "変更はすぐ js/songs.js に保存されます（これが本来の設定になります）"
-    : "⚠ 開発用サーバーで開いていないので、ファイルに保存できません（README の「開発者モード」を参照）";
+  $("#dev-save").textContent = isOnline()
+    ? "変更はすぐ保存され、みんなの画面に反映されます"
+    : "⚠ Firebase 未設定なので、このブラウザの中だけに保存されます";
   renderDev(true);
   const timer = setInterval(() => {
     if (yt) $("#dev-now").textContent = yt.playing() ? `♪ ${fmt(yt.time())} 秒のところ` : "";
@@ -1078,22 +1093,34 @@ function devOk() {
 function devToggleUse() { const s = devSong(); s.disabled = !s.disabled; devChanged(); }
 // 少し待ってからまとめて songs.js に書き込む
 function devSave() {
-  if (!dev.api) return;
   clearTimeout(dev.saveTimer);
   $("#dev-save").textContent = "保存中…";
   dev.saveTimer = setTimeout(async () => {
-    const body = BASE.map((s) => ({ title: s.title, id: s.id, start: s.start, ok: !!s.ok, disabled: !!s.disabled }));
+    const done = [], fail = [];
+    // みんなに反映（Firebase）
     try {
-      const r = await fetch("/api/songs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error || r.status);
-      // ファイルが本来の設定なので、このブラウザで上書きしていた開始位置は消す
-      const saved = store.get("zq-songs", null);
-      if (saved) store.set("zq-songs", saved.map(({ mark, ...rest }) => rest));
-      $("#dev-save").textContent = `✓ js/songs.js に保存しました（${new Date().toLocaleTimeString()}）`;
+      const n = await getNet();
+      const shared = Object.fromEntries(BASE.map((s) => [s.id, { start: s.start, ok: !!s.ok, disabled: !!s.disabled }]));
+      await n.set("songs", shared);
+      done.push(n.mode === "firebase" ? "みんなに反映" : "このブラウザに保存（ローカルモード）");
     } catch (e) {
-      $("#dev-save").textContent = `⚠ 保存できませんでした：${e.message}`;
+      console.error(e);
+      fail.push(/permission/i.test(e.message) ? "みんなへの反映（Firebase のルールに songs がありません）" : `みんなへの反映（${e.message}）`);
     }
+    // 手元の開発用サーバーで開いているときは、js/songs.js にも書いておく（初期値・控え）
+    if (dev.api) {
+      try {
+        const body = BASE.map((s) => ({ title: s.title, id: s.id, start: s.start, ok: !!s.ok, disabled: !!s.disabled }));
+        const r = await fetch("/api/songs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || r.status);
+        done.push("js/songs.js に保存");
+      } catch (e) {
+        fail.push(`js/songs.js への保存（${e.message}）`);
+      }
+    }
+    const time = new Date().toLocaleTimeString();
+    $("#dev-save").textContent = [done.length ? `✓ ${done.join("・")}しました（${time}）` : "", fail.length ? `⚠ できなかった：${fail.join("・")}` : ""].filter(Boolean).join("　");
   }, 300);
 }
 function devKeys(e) {
