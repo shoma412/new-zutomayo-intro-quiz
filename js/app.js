@@ -1,0 +1,1159 @@
+import SONGS from "./songs.js";
+import { connect, isOnline } from "./net.js";
+import { createPlayer } from "./yt.js";
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const shuffle = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+function toast(msg, ms = 2200) {
+  const t = $("#toast"); t.textContent = msg; t.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), ms);
+}
+
+// ---------- 画面切り替え ----------
+let leaveView = () => {};
+function show(name) {
+  leaveView(); leaveView = () => {};
+  document.querySelectorAll(".view").forEach((v) => (v.hidden = v.id !== name));
+  $("#go-home").hidden = name === "home";
+  window.scrollTo(0, 0);
+}
+function stage(visible, { reveal = false, playing = false, text = "？？？" } = {}) {
+  const s = $("#stage");
+  s.hidden = !visible;
+  s.classList.toggle("reveal", reveal);
+  s.classList.toggle("playing", playing);
+  $("#cover-text").textContent = text;
+}
+
+// ---------- プレイヤー ----------
+let yt = null;
+const ytReady = createPlayer("yt").then((p) => (yt = p));
+let onYtError = () => {};
+// 開発者ツールから確認するため
+window.zq = { get yt() { return yt; }, get det() { return det; }, get songs() { return songs; }, detectOnset: (...a) => detectOnset(...a) };
+ytReady.then((p) => p.onError((code) => onYtError(code)));
+
+// ---------- 再生時間（○秒で止める） ----------
+const LIMITS = [
+  [0, "制限なし（押すまで流れる）"],
+  ...[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.5, 2, 3, 5, 10].map((v) => [v, `${v}秒`]),
+];
+document.querySelectorAll("select.limit").forEach((sel) => {
+  sel.innerHTML = LIMITS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+  sel.value = String(store.get("zq-limit", 0));
+  if (!sel.value) sel.value = "0";
+  sel.onchange = () => store.set("zq-limit", +sel.value);
+});
+// クイズ（ひとり・部屋）で実際に流す秒数は、選んだ値＋EXTRA秒。表示も実際の秒数にする
+const EXTRA = 0.5;
+const clipSec = (v) => (v ? Math.round((v + EXTRA) * 100) / 100 : 0);
+["#solo-limit", "#host-limit"].forEach((id) => {
+  [...$(id).options].forEach((o) => { if (+o.value) o.text = `${clipSec(+o.value)}秒`; });
+});
+// 曲の設定の「試し聴き」の長さは、クイズの再生時間とは別に覚えておく
+$("#set-len").options[0].text = "止めるまで流す";
+$("#set-len").value = String(store.get("zq-preview", 0.5));
+if (!$("#set-len").value) $("#set-len").value = "0.5";
+$("#set-len").onchange = () => {
+  store.set("zq-preview", +$("#set-len").value);
+  const small = document.querySelector('#set-list .panel [data-a="preview"] small');
+  if (small) small.textContent = `上の「聴く」ボタンの長さ（${lenLabel()}）だけ流します`;
+};
+// 曲が実際に鳴りはじめた瞬間を見つけて、そこから endSec までの残り時間ぴったりで止める。
+// （0.1秒単位の短い再生でもずれにくいように、位置の確認ではなくタイマーで止める）
+// 読み込み直後に前の曲の位置を拾わないよう、区間内の位置で再生中になったときだけ数える。
+let clipTimer = 0, clipTimeout = 0;
+function stopAt(startSec, endSec, onEnd, onStart) {
+  clearClip();
+  clipTimer = setInterval(() => {
+    if (!yt || !yt.playing()) return;
+    const t = yt.time();
+    // 前の曲の位置が残っているだけなら無視
+    if (t < startSec - 0.3 || t > endSec + 1.5) return;
+    clearInterval(clipTimer);
+    onStart?.();
+    // YouTube は「再生中」になったと知らせてくるのが実際より0.2秒ほど遅いので、
+    // その時点でもう終わりを過ぎていたら即止める
+    clipTimeout = setTimeout(() => { yt.pause(); onEnd?.(); }, Math.max(0, endSec - t) * 1000);
+  }, 10);
+}
+const clearClip = () => { clearInterval(clipTimer); clearTimeout(clipTimeout); };
+
+// ---------- 曲リスト（設定はこのブラウザに保存） ----------
+// 本来の設定は js/songs.js（開発者モードで書き換わる）。
+// ブラウザに保存されるのは、そのブラウザの「曲の設定」で手で変えた分だけ（上書き）。
+let BASE = SONGS.map((s) => ({ ...s }));
+function buildSongs() {
+  const saved = store.get("zq-songs", null) || [];
+  const byId = new Map(saved.map((s) => [s.id, s]));
+  const out = BASE.map((b) => {
+    const s = { ...b, off: !!b.disabled };
+    const o = byId.get(b.id);
+    if (o?.mark) { s.start = o.start; s.mark = o.mark; }
+    if (o?.offLocal) { s.off = !!o.off; s.offLocal = true; }
+    return s;
+  });
+  for (const o of saved) if (o.custom && !BASE.some((b) => b.id === o.id)) out.push(o);
+  return out;
+}
+let songs = buildSongs();
+const saveSongs = () => store.set("zq-songs", songs);
+const activeSongs = () => songs.filter((s) => !s.off);
+function choicesFor(song) {
+  const others = shuffle(activeSongs().filter((s) => s.id !== song.id)).slice(0, 3).map((s) => s.title);
+  const choices = shuffle([song.title, ...others]);
+  return { choices, answer: choices.indexOf(song.title) };
+}
+
+// ---------- ネットワーク ----------
+let net = null;
+const getNet = async () => (net ??= await connect());
+const me = {
+  id: sessionStorage.getItem("zq-pid") || Math.random().toString(36).slice(2, 10),
+  name: store.get("zq-name", ""),
+};
+sessionStorage.setItem("zq-pid", me.id);
+$("#net-mode").textContent = isOnline() ? "オンライン" : "ローカルモード";
+if (!isOnline()) {
+  $("#home-note").textContent =
+    "いまはローカルモードです（Firebase 未設定）。部屋は同じブラウザの別タブからだけ入れます。友達と遊ぶには README の手順で Firebase を設定してください。";
+}
+
+// =====================================================
+// ソロ
+// =====================================================
+const solo = {};
+const soloBest = () => store.get("zq-best", 0);
+
+function startSolo() {
+  if (activeSongs().length < 4) return toast("曲が4曲以上必要です（曲の設定を確認）");
+  solo.limit = clipSec(+$("#solo-limit").value);
+  show("solo");
+  solo.qs = shuffle(activeSongs()).slice(0, +$("#solo-total").value);
+  solo.i = -1; solo.score = 0; solo.log = [];
+  leaveView = () => { clearInterval(solo.tick); clearClip(); yt?.stop(); stage(false); onYtError = () => {}; };
+  onYtError = () => {
+    if (solo.state !== "playing") return;
+    toast("この曲は再生できませんでした。次へ進みます");
+    solo.qs.splice(solo.i, 1); solo.i--; nextSolo();
+  };
+  nextSolo();
+}
+async function nextSolo() {
+  clearInterval(solo.tick);
+  clearClip();
+  $("#solo-replay").hidden = true;
+  solo.i++;
+  if (solo.i >= solo.qs.length) return endSolo();
+  const s = solo.qs[solo.i];
+  Object.assign(solo, choicesFor(s), { song: s, state: "ready", elapsed: 0, t0: null });
+  $("#solo-count").textContent = `第${solo.i + 1}問 / ${solo.qs.length}`;
+  $("#solo-score").textContent = `${solo.score} 点`;
+  $("#solo-choices").innerHTML = "";
+  $("#solo-feedback").textContent = ""; $("#solo-feedback").className = "feedback";
+  const b = $("#solo-buzz"); b.textContent = "▶ 再生"; b.disabled = false; b.classList.remove("next");
+  stage(true);
+  (await ytReady).cue(s.id, s.start);
+}
+function soloBuzz() {
+  const s = solo.song;
+  if (solo.state === "ready") {
+    solo.state = "playing";
+    $("#solo-buzz").textContent = "早押し！";
+    soloPlayClip();
+    // 制限なしのときは、30秒聴いてもわからなければ強制的に回答へ
+    if (!solo.limit) solo.tick = setInterval(() => { if (yt.time() - s.start > 30) soloBuzz(); }, 250);
+  } else if (solo.state === "playing") {
+    clearInterval(solo.tick);
+    clearClip();
+    yt.pause();
+    $("#solo-replay").hidden = true;
+    // 再生時間が決まっているときは「何秒聴いたか」ではなく「押すまでの速さ」で採点
+    solo.elapsed = solo.limit
+      ? (solo.t0 == null ? 0 : (performance.now() - solo.t0) / 1000)
+      : Math.max(0, yt.time() - s.start);
+    solo.state = "answering";
+    stage(true, { text: `${solo.elapsed.toFixed(1)} 秒` });
+    $("#solo-buzz").disabled = true;
+    renderChoices($("#solo-choices"), solo.choices, soloAnswer);
+  } else if (solo.state === "result") {
+    nextSolo();
+  }
+}
+// 曲を頭から流す（再生時間が決まっていればその秒数で止める）
+function soloPlayClip() {
+  const s = solo.song;
+  yt.play(s.id, s.start);
+  stage(true, { playing: true, text: "♪" });
+  if (!solo.limit) return;
+  $("#solo-replay").hidden = false;
+  stopAt(s.start, s.start + solo.limit,
+    () => stage(true, { text: "わかった？" }),
+    () => { solo.t0 ??= performance.now(); }); // 最初に鳴った瞬間から計る（聴き直しても計り直さない）
+}
+function soloAnswer(idx) {
+  if (solo.state !== "answering") return;
+  solo.state = "result";
+  const ok = idx === solo.answer;
+  const pts = ok ? Math.max(100, Math.round(1000 - solo.elapsed * 60)) : 0;
+  solo.score += pts;
+  solo.log.push({ title: solo.song.title, ok, t: solo.elapsed, pts });
+  markChoices($("#solo-choices"), idx, solo.answer);
+  const fb = $("#solo-feedback");
+  fb.className = "feedback " + (ok ? "ok" : "ng");
+  fb.textContent = ok ? `正解！ ${solo.elapsed.toFixed(1)}秒で +${pts}点` : `ざんねん… 正解は「${solo.song.title}」`;
+  $("#solo-score").textContent = `${solo.score} 点`;
+  stage(true, { reveal: true });
+  yt.resume();
+  const b = $("#solo-buzz");
+  b.disabled = false; b.classList.add("next");
+  b.textContent = solo.i + 1 >= solo.qs.length ? "結果を見る →" : "次の問題 →";
+}
+function endSolo() {
+  const best = soloBest();
+  if (solo.score > best) store.set("zq-best", solo.score);
+  show("solo-end");
+  const correct = solo.log.filter((l) => l.ok).length;
+  $("#solo-total").innerHTML = `${solo.score}<small style="font-size:16px"> 点</small>`;
+  $("#solo-log").innerHTML =
+    solo.log.map((l) => `<li class="${l.ok ? "" : "ng"}">${esc(l.title)} <small>${l.ok ? `${l.t.toFixed(1)}秒 +${l.pts}` : "×"}</small></li>`).join("") +
+    `<p class="note">${correct} / ${solo.log.length} 問正解　${solo.score > best ? "🌙 自己ベスト更新！" : `自己ベスト ${best} 点`}</p>`;
+}
+
+function renderChoices(el, choices, onPick) {
+  el.innerHTML = "";
+  choices.forEach((c, i) => {
+    const b = document.createElement("button");
+    b.textContent = c;
+    b.onclick = () => onPick(i);
+    el.appendChild(b);
+  });
+}
+function markChoices(el, picked, answer) {
+  [...el.children].forEach((b, i) => {
+    b.disabled = true;
+    b.classList.remove("picked");
+    if (i === answer) b.classList.add("ok");
+    else if (i === picked) b.classList.add("ng");
+  });
+}
+
+// =====================================================
+// マルチ：共通（再生の同期）
+// =====================================================
+// 部屋の状態 rooms/{code}:
+//   audio: "host" | "all"     total: 問題数     phase: "lobby" | "q" | "end"
+//   players/{pid}: { name, score, on }
+//   q: { n, id, start, title, choices, answer, status, buzzer, buzzedAt, pick, locked, result,
+//        pb: { token, state: "play"|"pause", from, at, until, reveal } }
+//   pb.until: この再生位置で止める（null なら止めない）。再生時間・おかわりで使う
+//   status: "playing" | "buzzed" | "done"
+const sync = { token: null, state: null, timer: 0 };
+function applyPlayback(room, shouldPlay) {
+  const q = room?.q;
+  if (!q?.pb || !shouldPlay) return;
+  // 誰かが押したら、出題者の指示を待たずにすぐ止める
+  if (q.buzzer && q.status === "playing") { clearTimeout(sync.timer); clearClip(); yt?.pause(); return; }
+  const { pb } = q;
+  if (pb.token === sync.token && pb.state === sync.state) return;
+  sync.token = pb.token; sync.state = pb.state;
+  clearTimeout(sync.timer);
+  clearClip();
+  if (pb.state === "pause") return yt.pause();
+  const go = () => {
+    yt.play(q.id, pb.from + Math.max(0, (net.now() - pb.at) / 1000));
+    // 止める位置が決まっていればそこで止める（答え合わせ中は止めない）
+    if (pb.until != null && !pb.reveal) stopAt(pb.from, pb.until);
+  };
+  const delay = pb.at - net.now();
+  if (delay > 30) { yt.cue(q.id, pb.from); sync.timer = setTimeout(go, delay); } else go();
+}
+function renderPlayers(el, room, { meId } = {}) {
+  const ps = Object.entries(room?.players || {}).sort((a, b) => (b[1].score || 0) - (a[1].score || 0));
+  const q = room?.q;
+  el.innerHTML = ps.length
+    ? ps.map(([id, p]) => {
+        const cls = [q?.buzzer === id && q.status === "buzzed" ? "buzzer" : "", q?.locked?.[id] ? "locked" : "", p.on ? "" : "off", id === meId ? "me" : ""].join(" ");
+        const mark = q?.buzzer === id && q.status === "buzzed" ? " 🔔" : q?.locked?.[id] ? " ✕" : "";
+        return `<li class="${cls}"><span>${esc(p.name)}${mark}</span><b>${p.score || 0}</b></li>`;
+      }).join("")
+    : `<li><span class="note">まだ誰もいません</span></li>`;
+}
+function showFinal(room) {
+  show("final");
+  stage(false);
+  const ps = Object.values(room.players || {}).sort((a, b) => (b.score || 0) - (a.score || 0));
+  $("#final-list").innerHTML = ps.map((p) => `<li>${esc(p.name)}　<b>${p.score || 0}</b> 問</li>`).join("") || "<li>参加者なし</li>";
+}
+const nameOf = (room, id) => room?.players?.[id]?.name || "だれか";
+
+// =====================================================
+// 出題者
+// =====================================================
+const host = {};
+const ANSWER_SEC = 10;
+
+async function createRoom() {
+  if (activeSongs().length < 4) return toast("曲が4曲以上必要です（曲の設定を確認）");
+  const btn = $("#host-create"); btn.disabled = true;
+  try {
+    await getNet();
+    await ytReady;
+    yt.unlock(); // このタップの中で一度鳴らしておく（スマホ対策）
+    const A = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let code;
+    do code = Array.from({ length: 4 }, () => A[Math.floor(Math.random() * A.length)]).join("");
+    while (await net.get(`rooms/${code}/phase`));
+    host.code = code;
+    host.path = `rooms/${code}`;
+    host.audio = document.querySelector("input[name=audio]:checked").value;
+    host.limit = clipSec(+$("#host-limit").value);
+    host.join = $("#host-join").checked;
+    host.auto = $("#host-auto").checked;
+    host.qs = shuffle(activeSongs()).slice(0, +$("#host-total").value);
+    host.i = -1;
+    host.token = 0;
+    host.autoKey = null;
+    const room = { createdAt: net.now(), audio: host.audio, limit: host.limit, total: host.qs.length, phase: "lobby" };
+    if (host.join) {
+      // 出題者も回答者の1人として参加する
+      me.name = $("#host-name").value.trim() || "出題者";
+      store.set("zq-name", me.name);
+      room.players = { [me.id]: { name: me.name, score: 0, on: true } };
+    }
+    await net.set(host.path, room);
+    if (host.join) net.onLeave(`${host.path}/players/${me.id}/on`);
+    openHost();
+  } catch (e) {
+    console.error(e);
+    toast("部屋を作れませんでした。Firebase の設定を確認してください", 4000);
+  } finally { btn.disabled = false; }
+}
+function openHost() {
+  show("host");
+  const url = `${location.origin}${location.pathname}?room=${host.code}`;
+  $("#host-code").textContent = host.code;
+  if (window.qrcode) {
+    const qr = qrcode(0, "M"); qr.addData(url); qr.make();
+    $("#host-qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+  }
+  $("#host-copy").onclick = () => navigator.clipboard?.writeText(url).then(() => toast("コピーしました"), () => prompt("このリンクを送ってください", url));
+  stage(true, { text: "待機中" });
+  sync.token = null;
+  // 自分も参加するときは早押しボタンを出し、「答えを見る」は隠す
+  $("#host-me").hidden = !host.join;
+  $("#host-answer-wrap").hidden = host.join;
+  $("#host-more").textContent = `＋ おかわり ${moreSec()}秒`;
+  $("#host-pbnote").textContent = host.limit
+    ? `問題は開始位置から${host.limit}秒だけ流れます。おかわりで止まった所から${moreSec()}秒、続きからは止めずに流します`
+    : "問題は止めるまで流れます。⏸ で止めて ▶ で続きから、おかわりで1秒ずつ流せます";
+  const unwatch = net.watch(host.path, onHostRoom);
+  onYtError = (code) => toast(`この曲は再生できませんでした（${code}）。パスしてください`, 4000);
+  leaveView = () => {
+    unwatch?.(); clearTimeout(host.answerTimer); clearTimeout(host.autoTimer); clearInterval(host.countdown);
+    clearTimeout(sync.timer); clearClip(); yt?.stop(); stage(false); onYtError = () => {};
+  };
+}
+function onHostRoom(room) {
+  if (!room) return;
+  host.room = room;
+  const q = room.q;
+  applyPlayback(room, true);
+  renderPlayers($("#host-players"), room);
+
+  // 早押しされた → 止めて回答待ち
+  if (q?.status === "playing" && q.buzzer) {
+    const pos = yt.time();
+    net.update(host.path + "/q", {
+      status: "buzzed", buzzedAt: net.now(), pick: null,
+      pb: { token: ++host.token, state: "pause", from: pos, at: net.now() },
+    });
+    clearTimeout(host.answerTimer);
+    host.answerTimer = setTimeout(() => judge(-1), (ANSWER_SEC + 1) * 1000);
+  }
+  // 回答が届いた → 判定
+  if (q?.status === "buzzed" && q.pick != null) judge(q.pick);
+
+  // 上の update の通知が先に届いていることがあるので、最新の状態で描く
+  renderHost(host.room);
+}
+async function judge(pick) {
+  const room = host.room, q = room?.q;
+  if (!q || q.status !== "buzzed") return;
+  // 同じ回答を二重に判定しない
+  const key = `${q.n}-${q.buzzedAt}`;
+  if (host.judged === key) return;
+  host.judged = key;
+  clearTimeout(host.answerTimer);
+  const pid = q.buzzer;
+  const pos = q.pb.from;
+  if (pick === q.answer) {
+    const score = (room.players?.[pid]?.score || 0) + 1;
+    await net.update(host.path, { [`players/${pid}/score`]: score });
+    return finishQ({ pid, ok: true, pick });
+  }
+  const locked = { ...(q.locked || {}), [pid]: true };
+  const remaining = Object.entries(room.players || {}).filter(([id, p]) => p.on && !locked[id]);
+  if (!remaining.length) return finishQ({ pid, ok: false, pick }, locked);
+  // 不正解：その人はこの問題では押せなくなり、曲を再開
+  // （再生時間が決まっているときは、もう一度頭から○秒流す）
+  await net.update(host.path + "/q", {
+    status: "playing", buzzer: null, buzzedAt: null, pick: null, locked,
+    result: { pid, ok: false, pick },
+    pb: room.limit
+      ? { token: ++host.token, state: "play", from: q.start, at: net.now() + 900, until: q.start + room.limit }
+      : { token: ++host.token, state: "play", from: pos, at: net.now() + 900, until: null },
+  });
+}
+function finishQ(result, locked) {
+  // 出題者の端末は常に再生しているので、今の位置から続けてMVを見せる
+  const upd = {
+    status: "done", result, pick: result?.pick ?? null,
+    pb: { token: ++host.token, state: "play", from: yt.time(), at: net.now() + 300, reveal: true },
+  };
+  if (locked) upd.locked = locked;
+  return net.update(host.path + "/q", upd);
+}
+function hostNext() {
+  clearTimeout(host.autoTimer); clearInterval(host.countdown); // 自動で進む前に手で押したとき二重に進まないように
+  host.i++;
+  if (host.i >= host.qs.length) return hostFinish();
+  const s = host.qs[host.i];
+  const { choices, answer } = choicesFor(s);
+  const lead = host.audio === "all" ? 1800 : 400;
+  net.update(host.path, {
+    phase: "q",
+    q: {
+      n: host.i + 1, id: s.id, start: s.start, title: s.title, choices, answer,
+      status: "playing", buzzer: null, locked: null, result: null, pick: null,
+      pb: { token: ++host.token, state: "play", from: s.start, at: net.now() + lead, until: host.limit ? s.start + host.limit : null },
+    },
+  });
+}
+// ---- 再生の操作（出題者） ----
+// 頭から：決めた再生時間だけ（答え合わせ後は最後まで）
+function hostReplay() {
+  const q = host.room?.q;
+  if (!q || q.status === "buzzed") return;
+  const done = q.status === "done";
+  hostSetPb({ state: "play", from: q.start, until: !done && host.limit ? q.start + host.limit : null, reveal: done });
+}
+// 止める
+function hostPause() {
+  const q = host.room?.q;
+  if (!q || q.status === "buzzed") return;
+  hostSetPb({ state: "pause", from: yt.time(), reveal: q.status === "done" });
+}
+// 続きから（止めずに流す）
+function hostResume() {
+  const q = host.room?.q;
+  if (!q || q.status === "buzzed") return;
+  hostSetPb({ state: "play", from: yt.time(), until: null, reveal: q.status === "done" });
+}
+// おかわり：今止まっている位置から、もう1回ぶん（再生時間の秒数）だけ流す
+const moreSec = () => host.limit || 1;
+function hostMore() {
+  const q = host.room?.q;
+  if (!q || q.status !== "playing") return;
+  const from = yt.time();
+  hostSetPb({ state: "play", from, until: from + moreSec() });
+}
+function hostSetPb(pb) {
+  net.update(host.path + "/q", {
+    pb: { token: ++host.token, at: net.now() + (host.audio === "all" ? 600 : 150), until: null, reveal: false, ...pb },
+  });
+}
+function hostPass() {
+  const q = host.room?.q;
+  if (!q || q.status === "done") return;
+  clearTimeout(host.answerTimer);
+  finishQ(null);
+}
+function hostFinish() {
+  clearTimeout(host.answerTimer);
+  yt.stop();
+  net.update(host.path, { phase: "end" });
+}
+function renderHost(room) {
+  const q = room.q;
+  if (room.phase === "end") return showFinal(room);
+  const st = $("#host-status");
+  const next = $("#host-next");
+  const last = host.i + 1 >= host.qs.length;
+  if (room.phase === "lobby" || !q) {
+    st.textContent = `参加を待っています（${Object.keys(room.players || {}).length}人）`;
+    next.textContent = "最初の問題を流す";
+    next.disabled = false;
+    $("#host-answer").textContent = "";
+  } else {
+    $("#host-answer").textContent = q.title;
+    const head = `第${q.n}問 / ${room.total}　`;
+    if (q.status === "playing") {
+      const lim = room.limit ? `（${room.limit}秒）` : "";
+      st.textContent = head + (q.result && !q.result.ok ? `${nameOf(room, q.result.pid)}さん不正解… 再開${lim}` : `♪ 早押し受付中${lim}`);
+    } else if (q.status === "buzzed") {
+      st.textContent = head + `🔔 ${nameOf(room, q.buzzer)}さんが回答中…`;
+    } else if (q.status === "done") {
+      st.textContent = head + (q.result?.ok ? `⭕ ${nameOf(room, q.result.pid)}さん正解！「${q.title}」` : `答えは「${q.title}」`);
+    }
+    next.textContent = last ? "結果発表へ" : "次の問題を流す";
+    next.disabled = q.status !== "done";
+  }
+  stage(true, { reveal: !!q?.pb?.reveal, playing: q?.status === "playing", text: q?.status === "buzzed" ? "🔔" : q ? "♪" : "待機中" });
+  const noPb = !q || q.status === "buzzed";
+  ["#host-replay", "#host-pause", "#host-resume"].forEach((id) => ($(id).disabled = noPb));
+  $("#host-more").disabled = !q || q.status !== "playing";
+  $("#host-pass").disabled = !q || q.status === "done";
+  if (host.join) renderAnswer(room, HM_UI, host, host.path);
+
+  // 自動で次の問題へ（答え合わせから5秒後。問題ごとに1回だけ）
+  if (host.auto && q?.status === "done" && host.autoKey !== q.n) {
+    host.autoKey = q.n;
+    clearTimeout(host.autoTimer); clearInterval(host.countdown);
+    const at = Date.now() + 5000;
+    const base = st.textContent;
+    const tick = () => { st.textContent = `${base}　→ ${Math.max(0, Math.ceil((at - Date.now()) / 1000))}秒後に${last ? "結果発表" : "次の問題"}`; };
+    tick(); host.countdown = setInterval(tick, 250);
+    host.autoTimer = setTimeout(() => { clearInterval(host.countdown); hostNext(); }, 5000);
+  }
+}
+
+// =====================================================
+// 回答者
+// =====================================================
+const pl = {};
+async function joinRoom() {
+  const code = $("#join-code").value.trim().toUpperCase();
+  const name = $("#join-name").value.trim();
+  const err = $("#join-error");
+  if (!/^[A-Z0-9]{4}$/.test(code)) return (err.textContent = "部屋コードは4文字です");
+  if (!name) return (err.textContent = "名前を入れてください");
+  err.textContent = "";
+  $("#join-go").disabled = true;
+  try {
+    await getNet();
+    await ytReady;
+    yt.unlock();
+    const room = await net.get(`rooms/${code}`);
+    if (!room) { err.textContent = "その部屋は見つかりません"; return; }
+    me.name = name; store.set("zq-name", name);
+    pl.path = `rooms/${code}`;
+    const prev = room.players?.[me.id];
+    await net.update(pl.path, { [`players/${me.id}`]: { name, score: prev?.score || 0, on: true } });
+    net.onLeave(`${pl.path}/players/${me.id}/on`);
+    openPlayer(room);
+  } catch (e) {
+    console.error(e);
+    err.textContent = "参加できませんでした。通信状況を確認してください";
+  } finally { $("#join-go").disabled = false; }
+}
+function openPlayer(room) {
+  show("player");
+  pl.audio = room.audio;
+  pl.lastPicked = null;
+  $("#pl-me").textContent = me.name;
+  $("#pl-sound").hidden = pl.audio !== "all";
+  sync.token = null;
+  const unwatch = net.watch(pl.path, onPlayerRoom);
+  leaveView = () => {
+    unwatch?.(); clearInterval(pl.countdown); clearTimeout(sync.timer); yt?.stop(); stage(false);
+    net.update(pl.path, { [`players/${me.id}/on`]: false });
+  };
+}
+function onPlayerRoom(room) {
+  if (!room) { toast("部屋がなくなりました"); return show("home"); }
+  if (room.phase === "end") return showFinal(room);
+  const q = room.q;
+  applyPlayback(room, room.audio === "all");
+  renderPlayers($("#pl-players"), room, { meId: me.id });
+  $("#pl-q").textContent = q ? `第${q.n}問 / ${room.total}` : "";
+  // 出題者の端末だけで鳴らすときは、回答者の画面に動画は出さない
+  stage(room.audio === "all", { reveal: !!q?.pb?.reveal, playing: q?.status === "playing", text: q?.status === "buzzed" ? "🔔" : "♪" });
+  renderAnswer(room, PL_UI, pl, pl.path);
+}
+const PL_UI = { st: "#pl-status", buzz: "#pl-buzz", timer: "#pl-timer", ch: "#pl-choices" };
+const HM_UI = { st: "#hm-status", buzz: "#hm-buzz", timer: "#hm-timer", ch: "#hm-choices" };
+// 早押しボタン・4択・制限時間の表示（回答者と、参加している出題者で共通）
+function renderAnswer(room, ui, stt, path) {
+  const q = room.q;
+  const st = $(ui.st), buzz = $(ui.buzz), ch = $(ui.ch), timer = $(ui.timer);
+  const locked = !!q?.locked?.[me.id];
+  clearInterval(stt.countdown);
+  timer.textContent = "";
+  if (!q) {
+    st.textContent = "出題者が始めるのを待っています…";
+    buzz.disabled = true; ch.innerHTML = "";
+  } else if (q.status === "playing") {
+    st.textContent = locked ? (q.result?.pid === me.id ? "✕ 不正解… この問題はもう押せません" : "この問題はもう押せません") : q.result && !q.result.ok ? `${nameOf(room, q.result.pid)}さん不正解！ チャンス` : "わかったら早押し！";
+    buzz.disabled = locked || !!q.buzzer;
+    ch.innerHTML = "";
+  } else if (q.status === "buzzed") {
+    buzz.disabled = true;
+    if (q.buzzer === me.id) {
+      st.textContent = "あなたの番！ 曲名は？";
+      const key = `${q.n}-${q.buzzedAt}`;
+      if (stt.choicesKey !== key) {
+        stt.choicesKey = key;
+        renderChoices(ch, q.choices, (i) => {
+          [...ch.children].forEach((b) => (b.disabled = true));
+          ch.children[i].classList.add("picked"); // 判定が来るまでの仮の印
+          net.update(path + "/q", { pick: i });
+        });
+      }
+      const end = (q.buzzedAt || net.now()) + ANSWER_SEC * 1000;
+      const tick = () => { timer.textContent = Math.max(0, Math.ceil((end - net.now()) / 1000)); };
+      tick(); stt.countdown = setInterval(tick, 200);
+    } else {
+      st.textContent = `🔔 ${nameOf(room, q.buzzer)}さんが回答中…`;
+      ch.innerHTML = "";
+    }
+  } else if (q.status === "done") {
+    buzz.disabled = true;
+    const r = q.result;
+    st.textContent = r?.ok ? (r.pid === me.id ? `⭕ 正解！「${q.title}」` : `${nameOf(room, r.pid)}さん正解！「${q.title}」`) : `答えは「${q.title}」`;
+    if (r?.pid === me.id && ch.children.length) markChoices(ch, r.pick, q.answer);
+    else ch.innerHTML = "";
+  }
+}
+async function buzzIn(path, btn) {
+  const room = await net.get(path);
+  const q = room?.q;
+  if (!q || q.status !== "playing" || q.buzzer || q.locked?.[me.id]) return;
+  btn.disabled = true;
+  const ok = await net.claim(`${path}/q/buzzer`, me.id);
+  if (!ok) toast("おしい！ 先を越されました");
+}
+const playerBuzz = () => buzzIn(pl.path, $("#pl-buzz"));
+const hostBuzz = () => buzzIn(host.path, $("#hm-buzz"));
+
+// =====================================================
+// 曲の設定
+// =====================================================
+const r2 = (v) => Math.max(0, Math.round(v * 100) / 100);
+const BADGE = { auto: "自動", manual: "手動", miss: "検出できず" };
+
+const fmt = (v) => (+v).toFixed(2);
+// 印：このブラウザで変えた分（自動／手動／検出できず）＞ songs.js で確認済み（設定済み）＞ 未調整
+const badgeText = (s) => BADGE[s.mark] || (s.ok ? "設定済み" : "未調整");
+const badgeClass = (s) => s.mark || (s.ok ? "done" : "");
+const REACTION = 0.2; // 「流しながら決める」で押すのが遅れるぶん、少し前にずらす
+const set = { nowId: null, listenId: null };
+const liOf = (s) => document.querySelector(`#set-list li[data-id="${CSS.escape(s.id)}"]`);
+const lenLabel = () => (+$("#set-len").value ? `${$("#set-len").value}秒` : "止めるまで");
+
+function openSettings() {
+  show("settings");
+  stage(true, { reveal: true });
+  set.listenId = null;
+  renderSettings();
+  // 曲が流れているあいだだけ「♪ 曲名 ○秒のところ」を出す
+  const timer = setInterval(() => {
+    if (!yt) return;
+    const playing = yt.playing();
+    $("#set-now").hidden = !playing;
+    if (playing) {
+      $("#set-time").textContent = fmt(yt.time());
+      $("#set-now-title").textContent = songs.find((x) => x.id === set.nowId)?.title || "";
+    }
+  }, 50);
+  onYtError = (code) => toast(`この曲は埋め込み再生できません（${code}）。チェックを外してください`, 4000);
+  leaveView = () => {
+    clearInterval(timer); clearClip(); det.cancel = true; stopCapture();
+    yt?.stop(); stage(false); onYtError = () => {};
+  };
+}
+function playFrom(s, from) { set.nowId = s.id; yt.play(s.id, from); }
+// 開始位置から「聴く」の長さだけ流す（止めるまでなら流しっぱなし）
+function previewSong(s) {
+  if (!yt) return;
+  stopListening();
+  const len = +$("#set-len").value;
+  playFrom(s, s.start);
+  if (len) stopAt(s.start, s.start + len); else clearClip();
+}
+function setStart(s, v, mark) {
+  s.start = r2(v);
+  s.mark = mark;
+  saveSongs();
+  const li = liOf(s);
+  if (!li) return;
+  li.querySelector(".sec b").textContent = fmt(s.start);
+  const b = li.querySelector(".badge");
+  b.className = "badge " + badgeClass(s); b.textContent = badgeText(s);
+  const num = li.querySelector(".panel input[type=number]");
+  if (num) num.value = fmt(s.start);
+}
+function renderSettings() {
+  const list = $("#set-list");
+  list.innerHTML = "";
+  for (const s of songs) {
+    const li = document.createElement("li");
+    li.dataset.id = s.id;
+    li.classList.toggle("off", !!s.off);
+    li.innerHTML = `
+      <div class="row">
+        <input type="checkbox" ${s.off ? "" : "checked"} title="クイズに出す">
+        <span class="t">${esc(s.title)}</span>
+        <span class="badge ${badgeClass(s)}">${badgeText(s)}</span>
+        <span class="sec"><small>開始</small> <b>${fmt(s.start)}</b>秒</span>
+        <button class="ghost play" title="開始位置から聴く">▶</button>
+      </div>`;
+    li.querySelector(".row").onclick = (e) => {
+      if (e.target.matches("input[type=checkbox]")) {
+        s.off = !e.target.checked; s.offLocal = true; li.classList.toggle("off", s.off); saveSongs();
+      } else if (e.target.closest(".play")) {
+        if (!det.running) previewSong(s);
+      } else togglePanel(li, s);
+    };
+    list.appendChild(li);
+  }
+}
+// 曲をタップすると、その曲の調整パネルを開く（同時に開くのは1曲だけ）
+function togglePanel(li, s) {
+  const wasOpen = li.classList.contains("open");
+  stopListening();
+  document.querySelectorAll("#set-list li.open").forEach((x) => { x.classList.remove("open"); x.querySelector(".panel")?.remove(); });
+  if (wasOpen) return;
+  li.classList.add("open");
+  li.appendChild(buildPanel(s));
+}
+function buildPanel(s) {
+  const p = document.createElement("div");
+  p.className = "panel";
+  p.innerHTML = `
+    <div>
+      <div class="lbl">開始位置（クイズではここから流れます）</div>
+      <div class="startline"><input type="number" min="0" step="0.01" value="${fmt(s.start)}"> 秒</div>
+    </div>
+    <div>
+      <div class="lbl">開始位置をずらす（押すとすぐ聴けます）</div>
+      <div class="nudge">
+        <button class="ghost" data-d="-0.1">◀ 0.1秒早く</button>
+        <button class="ghost" data-d="-0.05">◀ 0.05秒早く</button>
+        <button class="ghost" data-d="0.05">0.05秒遅く ▶</button>
+        <button class="ghost" data-d="0.1">0.1秒遅く ▶</button>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="ghost" data-a="preview">▶ 開始位置から聴く<small>上の「聴く」ボタンの長さ（${lenLabel()}）だけ流します</small></button>
+      <button class="ghost" data-a="listen">🎧 流しながら決める<small>曲が流れるので、イントロが始まった瞬間にもう一度押してください</small></button>
+      <button class="ghost" data-a="find">🔍 この先で次に鳴る音を探す<small>今の開始位置より後ろで、音が鳴り始める位置を自動で探します（MVの頭のセリフを飛ばしたいとき）</small></button>
+    </div>`;
+  p.querySelector("input[type=number]").onchange = (e) => { setStart(s, +e.target.value || 0, "manual"); previewSong(s); };
+  p.onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b || det.running) return;
+    if (b.dataset.d) { setStart(s, s.start + +b.dataset.d, "manual"); previewSong(s); }
+    else if (b.dataset.a === "preview") previewSong(s);
+    else if (b.dataset.a === "listen") {
+      if (set.listenId === s.id) {
+        // 押した位置を開始位置にして、すぐ聴かせる
+        const t = yt.time() - REACTION;
+        stopListening(); yt.pause();
+        setStart(s, t, "manual");
+        toast(`開始位置を ${fmt(s.start)} 秒にしました（押すのが遅れるぶん${REACTION}秒前にしています）`, 3500);
+        previewSong(s);
+      } else startListening(s, b);
+    } else if (b.dataset.a === "find") detectSongs([s], { fromCurrent: true });
+  };
+  return p;
+}
+function startListening(s, btn) {
+  clearClip();
+  set.listenId = s.id;
+  playFrom(s, Math.max(0, s.start - 3)); // 今の開始位置の少し前から流す
+  btn.classList.add("rec");
+  btn.innerHTML = "⏹ 今の位置を開始にする<small>イントロが始まった瞬間に押してください</small>";
+}
+function stopListening() {
+  if (!set.listenId) return;
+  set.listenId = null;
+  const btn = document.querySelector('#set-list .panel [data-a="listen"]');
+  if (btn) {
+    btn.classList.remove("rec");
+    btn.innerHTML = "🎧 流しながら決める<small>曲が流れるので、イントロが始まった瞬間にもう一度押してください</small>";
+  }
+}
+
+// =====================================================
+// 音の出だしの自動検出
+// =====================================================
+// YouTube の音はページから直接は取れないので、ブラウザの「タブの共有（音声つき）」で
+// このタブの音を受け取り、音量が上がった瞬間の再生位置を記録する。
+const det = { stream: null, ctx: null, an: null, buf: null, latency: 0, running: false, cancel: false };
+const SOUND = 0.01;   // これより大きい振幅を「音が鳴った」とみなす（約 -40dB）
+const PREROLL = 0.02; // 出だしが欠けないよう、検出位置より少しだけ前から始める
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function level() {
+  det.an.getFloatTimeDomainData(det.buf);
+  let m = 0;
+  for (const v of det.buf) { const a = Math.abs(v); if (a > m) m = a; }
+  return m;
+}
+async function waitSilence(ms, timeout) {
+  const end = performance.now() + timeout;
+  let quietSince = performance.now();
+  while (performance.now() < end) {
+    if (level() > SOUND) quietSince = performance.now();
+    else if (performance.now() - quietSince >= ms) return true;
+    await sleep(5);
+  }
+  return false;
+}
+async function waitSound(timeout) {
+  const end = performance.now() + timeout;
+  while (performance.now() < end) {
+    if (level() > SOUND) return performance.now();
+    await sleep(2);
+  }
+  return null;
+}
+function stopCapture() {
+  det.stream?.getTracks().forEach((t) => t.stop());
+  det.ctx?.close();
+  det.stream = det.ctx = det.an = null;
+}
+async function ensureCapture() {
+  if (det.stream?.getAudioTracks()[0]?.readyState === "live") return true;
+  if (!navigator.mediaDevices?.getDisplayMedia) {
+    toast("このブラウザでは使えません。PCのChromeかEdgeで開いてください", 4500);
+    return false;
+  }
+  let st;
+  try {
+    st = await navigator.mediaDevices.getDisplayMedia({
+      video: true,
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      preferCurrentTab: true, selfBrowserSurface: "include", systemAudio: "exclude",
+    });
+  } catch {
+    toast("共有がキャンセルされました");
+    return false;
+  }
+  if (!st.getAudioTracks().length) {
+    st.getTracks().forEach((t) => t.stop());
+    toast("音声が共有されていません。「このタブ」を選んで「タブの音声も共有する」をオンにしてください", 5000);
+    return false;
+  }
+  st.getVideoTracks().forEach((t) => t.stop()); // 映像は使わない
+  det.stream = st;
+  det.ctx = new AudioContext();
+  await det.ctx.resume();
+  det.an = det.ctx.createAnalyser();
+  det.an.fftSize = 256; // 約5ミリ秒ぶん
+  det.buf = new Float32Array(det.an.fftSize);
+  det.ctx.createMediaStreamSource(st).connect(det.an);
+  st.getAudioTracks()[0].onended = () => { det.cancel = true; stopCapture(); };
+  await calibrate();
+  return true;
+}
+// 「ピッ」を鳴らして、音が出てから共有で届くまでの遅れを測る
+async function calibrate() {
+  yt?.pause();
+  await waitSilence(200, 2000);
+  const osc = det.ctx.createOscillator();
+  const g = det.ctx.createGain();
+  g.gain.value = 0.2; osc.frequency.value = 880;
+  osc.connect(g).connect(det.ctx.destination);
+  const t0 = performance.now();
+  osc.start(); osc.stop(det.ctx.currentTime + 0.12);
+  const t1 = await waitSound(1500);
+  det.latency = t1 ? Math.min(0.4, Math.max(0, (t1 - t0) / 1000)) : 0.08;
+  await sleep(250);
+}
+// 1曲ぶん：from 秒から流して、最初に音が鳴った再生位置を返す（見つからなければ null）
+async function detectOnset(s, from) {
+  yt.pause();
+  await waitSilence(250, 3000);
+  const samples = []; // [時刻(ms), 再生位置, 再生中か]
+  set.nowId = s.id;
+  yt.play(s.id, from);
+  const t0 = performance.now();
+  let hit = null;
+  while (!det.cancel && performance.now() - t0 < 25000) {
+    const now = performance.now();
+    const t = yt.time();
+    const ok = yt.playing() && t >= from - 0.3 && t < from + 25;
+    samples.push([now, t, ok]);
+    if (hit == null && level() > SOUND) hit = now - det.latency * 1000;
+    if (hit != null) {
+      // 鳴った瞬間の再生位置を、その前後で「再生中」だった時点から逆算する
+      const refs = samples.filter((x) => x[2]);
+      if (refs.length >= 3 || (refs.length && now - hit > 600)) {
+        const ref = refs.reduce((a, b) => (Math.abs(b[0] - hit) < Math.abs(a[0] - hit) ? b : a));
+        yt.pause();
+        return Math.max(from, ref[1] + (hit - ref[0]) / 1000);
+      }
+      if (now - hit > 2000) break;
+    }
+    await sleep(3);
+  }
+  yt.pause();
+  return null;
+}
+async function detectSongs(list, { fromCurrent = false } = {}) {
+  if (det.running) return;
+  if (!list.length) return toast("対象の曲がありません");
+  if (!(await ensureCapture())) return;
+  det.running = true; det.cancel = false;
+  $("#det-cancel").hidden = false; $("#det-all").disabled = true;
+  const st = $("#det-status");
+  let found = 0, miss = 0;
+  for (let i = 0; i < list.length && !det.cancel; i++) {
+    const s = list[i];
+    const li = document.querySelector(`#set-list li[data-id="${CSS.escape(s.id)}"]`);
+    li?.classList.add("busy");
+    li?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    st.textContent = `検出中 ${i + 1} / ${list.length}「${s.title}」`;
+    // 🔍のときは今の開始位置の少し先から探す（今鳴っている音の続きを拾わないように）
+    const from = fromCurrent ? s.start + (s.start > 0 ? 0.3 : 0) : 0;
+    const t = await detectOnset(s, from);
+    li?.classList.remove("busy");
+    if (det.cancel) break;
+    if (t == null) { miss++; if (!fromCurrent) setStart(s, s.start, "miss"); }
+    else { found++; setStart(s, t - PREROLL, "auto"); }
+  }
+  yt.pause();
+  det.running = false;
+  $("#det-cancel").hidden = true; $("#det-all").disabled = false;
+  st.textContent = det.cancel
+    ? `中止しました（${found}曲 検出）`
+    : `完了：${found}曲 検出${miss ? `、${miss}曲 見つからず` : ""}。「▶ 試聴」で確認して、ずれていたら±で直してください`;
+  if (list.length === 1 && found) previewSong(list[0]);
+}
+function addSong() {
+  const url = $("#add-url").value.trim();
+  const title = $("#add-title").value.trim();
+  const m = url.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/) || url.match(/^([\w-]{11})$/);
+  if (!m) return toast("YouTubeのURLが読み取れません");
+  if (!title) return toast("曲名を入れてください");
+  if (songs.some((s) => s.id === m[1])) return toast("その動画はもう入っています");
+  songs.push({ title, id: m[1], start: 0, custom: true });
+  saveSongs(); renderSettings();
+  $("#add-url").value = ""; $("#add-title").value = "";
+  toast("追加しました");
+}
+function exportSongs() {
+  const body = songs.map((s) => `  { title: ${JSON.stringify(s.title)}, id: ${JSON.stringify(s.id)}, start: ${fmt(s.start)}${s.ok || s.mark ? ", ok: true" : ""}${s.off ? ", disabled: true" : ""} },`).join("\n");
+  const text = `export default [\n${body}\n];\n`;
+  navigator.clipboard?.writeText(text).then(
+    () => toast("コピーしました。js/songs.js の中身と置き換えてください", 3500),
+    () => prompt("コピーしてください", text),
+  );
+}
+
+// =====================================================
+// 開発者モード（手元専用：開始位置を決めて js/songs.js に直接保存する）
+// =====================================================
+const dev = { i: 0, api: false, saveTimer: 0, listening: false };
+const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+if (isLocal || new URLSearchParams(location.search).has("dev")) $("#btn-dev").hidden = false;
+// 「聴く長さ」はクイズの再生時間とは別に覚えておく
+$("#dev-len").innerHTML =
+  [0.1, 0.2, 0.3, 0.4, 0.5, 0.7, 1, 1.5, 2, 3].map((v) => `<option value="${v}">${v}秒</option>`).join("") +
+  `<option value="0">止めるまで</option>`;
+$("#dev-len").value = String(store.get("zq-dev-len", 0.5));
+if (!$("#dev-len").value) $("#dev-len").value = "0.5";
+$("#dev-len").onchange = () => store.set("zq-dev-len", +$("#dev-len").value);
+
+const devSong = () => BASE[dev.i];
+async function openDev() {
+  dev.api = await fetch("/api/ping", { cache: "no-store" }).then((r) => r.ok).catch(() => false);
+  show("dev");
+  stage(true, { reveal: true });
+  $("#dev-jump").innerHTML = BASE.map((s, i) => `<option value="${i}">${i + 1}. ${esc(s.title)}</option>`).join("");
+  const todo = BASE.findIndex((s) => !s.ok);
+  dev.i = todo < 0 ? 0 : todo;
+  $("#dev-save").textContent = dev.api
+    ? "変更はすぐ js/songs.js に保存されます（これが本来の設定になります）"
+    : "⚠ 開発用サーバーで開いていないので、ファイルに保存できません（README の「開発者モード」を参照）";
+  renderDev(true);
+  const timer = setInterval(() => {
+    if (yt) $("#dev-now").textContent = yt.playing() ? `♪ ${fmt(yt.time())} 秒のところ` : "";
+  }, 50);
+  window.addEventListener("keydown", devKeys);
+  onYtError = (code) => toast(`この曲は埋め込み再生できません（${code}）。「クイズに出す」を外してください`, 4000);
+  leaveView = () => {
+    clearInterval(timer); clearClip(); devStopListen();
+    window.removeEventListener("keydown", devKeys);
+    yt?.stop(); stage(false); onYtError = () => {};
+    songs = buildSongs(); // 決めた値をクイズにも反映
+  };
+}
+function renderDev(cue) {
+  const s = devSong();
+  $("#dev-title").textContent = s.title;
+  $("#dev-start").textContent = fmt(s.start);
+  $("#dev-use").checked = !s.disabled;
+  $("#dev-jump").value = String(dev.i);
+  $("#dev-progress").textContent = `確認済み ${BASE.filter((x) => x.ok).length} / ${BASE.length}`;
+  $("#dev-status").textContent = s.ok ? "✓ 確認済み" : "未確認";
+  $("#dev-status").className = "badge " + (s.ok ? "done" : "");
+  $("#dev-prev").disabled = dev.i === 0;
+  if (cue) { devStopListen(); clearClip(); set.nowId = s.id; yt?.cue(s.id, s.start); }
+}
+function devPlay() {
+  if (!yt) return;
+  const s = devSong();
+  devStopListen();
+  const len = +$("#dev-len").value;
+  set.nowId = s.id;
+  yt.play(s.id, s.start);
+  if (len) stopAt(s.start, s.start + len); else clearClip();
+}
+function devChanged() { renderDev(false); devSave(); }
+function devNudge(d) { const s = devSong(); s.start = r2(s.start + d); devChanged(); devPlay(); }
+function devListen() {
+  const s = devSong();
+  if (dev.listening) {
+    const t = yt.time() - REACTION;
+    devStopListen(); yt.pause();
+    s.start = r2(t); devChanged();
+    toast(`開始位置を ${fmt(s.start)} 秒にしました（押すのが遅れるぶん${REACTION}秒前）`, 3000);
+    devPlay();
+    return;
+  }
+  clearClip();
+  dev.listening = true;
+  set.nowId = s.id;
+  yt.play(s.id, Math.max(0, s.start - 3)); // 今の開始位置の少し前から流す
+  $("#dev-listen").classList.add("rec");
+  $("#dev-listen").innerHTML = "⏹ 今の位置を開始にする <kbd>Enter</kbd>";
+}
+function devStopListen() {
+  dev.listening = false;
+  $("#dev-listen").classList.remove("rec");
+  $("#dev-listen").innerHTML = "🎧 流しながら決める <kbd>Enter</kbd>";
+}
+async function devFind() {
+  if (det.running) return;
+  const s = devSong();
+  devStopListen();
+  if (!(await ensureCapture())) return;
+  det.running = true; det.cancel = false;
+  $("#dev-now").textContent = "🔍 探しています…";
+  const t = await detectOnset(s, s.start + (s.start > 0 ? 0.3 : 0));
+  det.running = false;
+  if (t == null) return toast("この先で音が見つかりませんでした");
+  s.start = r2(t - PREROLL); devChanged(); devPlay();
+}
+function devGo(i) {
+  dev.i = Math.max(0, Math.min(BASE.length - 1, i));
+  renderDev(true);
+}
+function devOk() {
+  // OK＝確認して使える曲、なのでクイズにも出す
+  devSong().ok = true;
+  devSong().disabled = false;
+  devSave();
+  if (dev.i < BASE.length - 1) { devGo(dev.i + 1); devPlay(); }
+  else { renderDev(false); toast(`全${BASE.length}曲おわりました。お疲れさまでした！`, 4000); }
+}
+function devToggleUse() { const s = devSong(); s.disabled = !s.disabled; devChanged(); }
+// 少し待ってからまとめて songs.js に書き込む
+function devSave() {
+  if (!dev.api) return;
+  clearTimeout(dev.saveTimer);
+  $("#dev-save").textContent = "保存中…";
+  dev.saveTimer = setTimeout(async () => {
+    const body = BASE.map((s) => ({ title: s.title, id: s.id, start: s.start, ok: !!s.ok, disabled: !!s.disabled }));
+    try {
+      const r = await fetch("/api/songs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || r.status);
+      // ファイルが本来の設定なので、このブラウザで上書きしていた開始位置は消す
+      const saved = store.get("zq-songs", null);
+      if (saved) store.set("zq-songs", saved.map(({ mark, ...rest }) => rest));
+      $("#dev-save").textContent = `✓ js/songs.js に保存しました（${new Date().toLocaleTimeString()}）`;
+    } catch (e) {
+      $("#dev-save").textContent = `⚠ 保存できませんでした：${e.message}`;
+    }
+  }, 300);
+}
+function devKeys(e) {
+  if (e.target.matches("input[type=number], input[type=text], select, textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
+  const step = e.shiftKey ? 0.01 : 0.05;
+  if (e.target.closest?.("button")) e.target.blur();
+  switch (e.key) {
+    case " ": devPlay(); break;
+    case "ArrowLeft": devNudge(-step); break;
+    case "ArrowRight": devNudge(step); break;
+    case ",": devNudge(-0.5); break;
+    case ".": devNudge(0.5); break;
+    case "Enter": devListen(); break;
+    case "ArrowDown": devOk(); break;
+    case "ArrowUp": devGo(dev.i - 1); break;
+    case "f": case "F": devFind(); break;
+    case "x": case "X": devToggleUse(); break;
+    default: return;
+  }
+  e.preventDefault(); // ボタンにフォーカスがあっても二重に動かないように
+}
+
+// =====================================================
+// ボタンの割り当て
+// =====================================================
+$("#btn-dev").onclick = openDev;
+$("#dev-play").onclick = devPlay;
+$("#dev-listen").onclick = devListen;
+$("#dev-find").onclick = devFind;
+$("#dev-ok").onclick = devOk;
+$("#dev-prev").onclick = () => devGo(dev.i - 1);
+$("#dev-jump").onchange = (e) => devGo(+e.target.value);
+$("#dev-use").onchange = devToggleUse;
+document.querySelector(".devnudge").onclick = (e) => {
+  const b = e.target.closest("button[data-d]");
+  if (b) devNudge(+b.dataset.d);
+};
+$("#go-home").onclick = () => show("home");
+$("#btn-solo").onclick = () => show("solo-setup");
+$("#solo-start").onclick = startSolo;
+$("#solo-buzz").onclick = soloBuzz;
+$("#solo-replay").onclick = () => { if (solo.state === "playing") soloPlayClip(); };
+$("#solo-again").onclick = startSolo;
+$("#btn-host").onclick = () => show("host-setup");
+$("#host-create").onclick = createRoom;
+$("#host-next").onclick = hostNext;
+$("#host-replay").onclick = hostReplay;
+$("#host-pause").onclick = hostPause;
+$("#host-resume").onclick = hostResume;
+$("#host-more").onclick = hostMore;
+$("#hm-buzz").onclick = hostBuzz;
+$("#host-join").onchange = () => { $("#host-name-wrap").hidden = !$("#host-join").checked; };
+$("#host-name").value = me.name;
+$("#host-pass").onclick = hostPass;
+$("#host-finish").onclick = () => { if (confirm("ここで終了して結果発表しますか？")) hostFinish(); };
+$("#btn-join").onclick = () => show("join");
+$("#join-go").onclick = joinRoom;
+$("#join-name").value = me.name;
+$("#pl-buzz").onclick = playerBuzz;
+$("#pl-sound").onclick = () => yt?.resume();
+$("#btn-settings").onclick = openSettings;
+$("#set-stop").onclick = () => { stopListening(); clearClip(); yt?.pause(); };
+$("#det-all").onclick = () => detectSongs(songs.filter((s) => !s.off && (!$("#det-only-new").checked || !s.mark || s.mark === "miss")));
+$("#det-cancel").onclick = () => { det.cancel = true; };
+$("#add-go").onclick = addSong;
+$("#set-export").onclick = exportSongs;
+$("#set-reset").onclick = () => {
+  if (!confirm("開始秒数や追加した曲をすべて初期値に戻しますか？")) return;
+  try { localStorage.removeItem("zq-songs"); } catch {}
+  songs = buildSongs(); renderSettings();
+};
+// スペースキーでも早押しできる（PC向け）
+document.addEventListener("keydown", (e) => {
+  if (e.code !== "Space" || e.target.matches("input, select, textarea")) return;
+  if (!$("#solo").hidden) { e.preventDefault(); if (!$("#solo-buzz").disabled) soloBuzz(); }
+  if (!$("#player").hidden) { e.preventDefault(); if (!$("#pl-buzz").disabled) playerBuzz(); }
+  if (!$("#host").hidden && host.join) { e.preventDefault(); if (!$("#hm-buzz").disabled) hostBuzz(); }
+});
+
+// ?room=ABCD で開いたら参加画面へ
+const qRoom = new URLSearchParams(location.search).get("room");
+if (qRoom) { $("#join-code").value = qRoom.toUpperCase(); show("join"); }
+else show("home");

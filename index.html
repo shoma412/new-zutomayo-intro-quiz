@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ずとまよイントロクイズ</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+</head>
+<body>
+<main>
+  <header class="top">
+    <button class="link" id="go-home" hidden>← トップ</button>
+    <span class="brand">ずとまよ<b>イントロ</b>クイズ</span>
+    <span id="net-mode" class="pill"></span>
+  </header>
+
+  <!-- 動画（クイズ中はカバーで隠す） -->
+  <section id="stage" hidden>
+    <div id="yt"></div>
+    <div class="cover"><span class="moon"></span><span id="cover-text">？？？</span></div>
+  </section>
+
+  <!-- トップ -->
+  <section class="view" id="home">
+    <h1>真夜中の<br><span>イントロ</span>当て</h1>
+    <p class="sub">流れはじめたら、わかった瞬間に早押し。</p>
+    <div class="menu">
+      <button class="big" id="btn-solo">ひとりで遊ぶ<small>再生時間を選べる・速いほど高得点</small></button>
+      <button class="big" id="btn-host">部屋を作る<small>出題者になる</small></button>
+      <button class="big" id="btn-join">部屋に入る<small>回答者になる</small></button>
+      <button class="ghost" id="btn-settings">曲の設定</button>
+      <button class="ghost devbtn" id="btn-dev" hidden>🛠 開発者モード（曲の開始位置を決める）</button>
+    </div>
+    <p class="note" id="home-note"></p>
+  </section>
+
+  <!-- ソロ設定 -->
+  <section class="view" id="solo-setup" hidden>
+    <h2>ひとりで遊ぶ</h2>
+    <label class="field">再生時間
+      <select class="limit" id="solo-limit"></select>
+    </label>
+    <label class="field">問題数
+      <select id="solo-total"><option>5</option><option selected>10</option><option>15</option><option>20</option></select>
+    </label>
+    <button class="big" id="solo-start">スタート</button>
+  </section>
+
+  <!-- ソロ -->
+  <section class="view" id="solo" hidden>
+    <div class="hud"><span id="solo-count"></span><span id="solo-score"></span></div>
+    <button class="buzz" id="solo-buzz">▶ 再生</button>
+    <button class="ghost small replay" id="solo-replay" hidden>↻ もう一度聴く</button>
+    <div class="choices" id="solo-choices"></div>
+    <p class="feedback" id="solo-feedback"></p>
+  </section>
+
+  <!-- ソロ結果 -->
+  <section class="view" id="solo-end" hidden>
+    <h2>結果</h2>
+    <p class="total" id="solo-total"></p>
+    <ol class="log" id="solo-log"></ol>
+    <div class="row"><button class="big" id="solo-again">もう一度</button></div>
+  </section>
+
+  <!-- 部屋づくり -->
+  <section class="view" id="host-setup" hidden>
+    <h2>部屋を作る</h2>
+    <fieldset>
+      <legend>曲を鳴らす端末</legend>
+      <label><input type="radio" name="audio" value="host" checked> 出題者の端末だけ<small>同じ部屋・通話で流すとき</small></label>
+      <label><input type="radio" name="audio" value="all"> 全員の端末<small>離れて遊ぶとき</small></label>
+    </fieldset>
+    <label class="field">再生時間
+      <select class="limit" id="host-limit"></select>
+    </label>
+    <label class="field">問題数
+      <select id="host-total"><option>5</option><option selected>10</option><option>15</option><option>20</option></select>
+    </label>
+    <fieldset>
+      <legend>みんなで遊ぶ（ソロモードのみんな版）</legend>
+      <label class="check"><input type="checkbox" id="host-join"> 自分も回答者として参加する</label>
+      <label class="field" id="host-name-wrap" hidden>自分の名前<input id="host-name" maxlength="12" placeholder="なまえ"></label>
+      <label class="check"><input type="checkbox" id="host-auto"> 答え合わせのあと、5秒で自動的に次の問題へ</label>
+    </fieldset>
+    <button class="big" id="host-create">作成する</button>
+  </section>
+
+  <!-- 出題者 -->
+  <section class="view" id="host" hidden>
+    <div class="roominfo">
+      <div><small>部屋コード</small><div class="code" id="host-code"></div></div>
+      <div id="host-qr"></div>
+    </div>
+    <button class="ghost small" id="host-copy">参加リンクをコピー</button>
+    <p class="status" id="host-status"></p>
+    <details class="answer" id="host-answer-wrap"><summary>答えを見る</summary><span id="host-answer"></span></details>
+
+    <!-- 出題者も参加するとき：回答者と同じ早押し -->
+    <div class="hostme" id="host-me" hidden>
+      <p class="status" id="hm-status"></p>
+      <button class="buzz" id="hm-buzz" disabled>早押し</button>
+      <div class="timer" id="hm-timer"></div>
+      <div class="choices" id="hm-choices"></div>
+    </div>
+
+    <div class="controls">
+      <button class="big" id="host-next">最初の問題を流す</button>
+    </div>
+    <div class="pbctl">
+      <div class="lbl">再生の操作</div>
+      <div class="pbrow">
+        <button class="ghost" id="host-pause">⏸ 止める</button>
+        <button class="ghost" id="host-resume">▶ 続きから</button>
+        <button class="ghost" id="host-more">＋ おかわり</button>
+        <button class="ghost" id="host-replay">⏮ 頭から</button>
+      </div>
+      <p class="note" id="host-pbnote"></p>
+    </div>
+    <div class="controls">
+      <button class="ghost" id="host-pass">パス（答えを見せる）</button>
+      <button class="ghost" id="host-finish">ここで終了</button>
+    </div>
+    <h3>参加者</h3>
+    <ul class="players" id="host-players"></ul>
+  </section>
+
+  <!-- 参加 -->
+  <section class="view" id="join" hidden>
+    <h2>部屋に入る</h2>
+    <label class="field">部屋コード<input id="join-code" maxlength="4" autocomplete="off" inputmode="latin" placeholder="ABCD"></label>
+    <label class="field">名前<input id="join-name" maxlength="12" placeholder="なまえ"></label>
+    <button class="big" id="join-go">参加する</button>
+    <p class="note" id="join-error"></p>
+  </section>
+
+  <!-- 回答者 -->
+  <section class="view" id="player" hidden>
+    <div class="hud"><span id="pl-me"></span><span id="pl-q"></span></div>
+    <p class="status" id="pl-status"></p>
+    <button class="buzz" id="pl-buzz" disabled>早押し</button>
+    <div class="timer" id="pl-timer"></div>
+    <div class="choices" id="pl-choices"></div>
+    <button class="ghost small" id="pl-sound" hidden>🔊 音が出ないときはタップ</button>
+    <h3>スコア</h3>
+    <ul class="players" id="pl-players"></ul>
+  </section>
+
+  <!-- 最終結果（マルチ） -->
+  <section class="view" id="final" hidden>
+    <h2>最終結果</h2>
+    <ol class="ranking" id="final-list"></ol>
+  </section>
+
+  <!-- 開発者モード（手元専用） -->
+  <section class="view" id="dev" hidden>
+    <div class="devhead">
+      <span class="pill">🛠 開発者モード</span>
+      <span id="dev-progress"></span>
+    </div>
+    <select id="dev-jump" class="devjump"></select>
+
+    <div class="devcard">
+      <div class="devtitle"><h2 id="dev-title"></h2><span class="badge" id="dev-status"></span></div>
+      <div class="devstart">
+        <div><small>開始位置</small><b id="dev-start">0.00</b><small>秒</small></div>
+        <span id="dev-now"></span>
+      </div>
+
+      <div class="devnudge">
+        <button class="ghost" data-d="-0.5">◀◀ 0.5</button>
+        <button class="ghost" data-d="-0.1">◀ 0.1</button>
+        <button class="ghost" data-d="-0.05">◀ 0.05</button>
+        <button class="ghost" data-d="-0.01">◀ 0.01</button>
+        <button class="ghost" data-d="0.01">0.01 ▶</button>
+        <button class="ghost" data-d="0.05">0.05 ▶</button>
+        <button class="ghost" data-d="0.1">0.1 ▶</button>
+        <button class="ghost" data-d="0.5">0.5 ▶▶</button>
+      </div>
+      <p class="devhint">◀ は早く、▶ は遅く。押すとすぐ聴けます</p>
+
+      <div class="devmain">
+        <button class="big" id="dev-play">▶ 開始位置から聴く <kbd>Space</kbd></button>
+        <button class="big" id="dev-listen">🎧 流しながら決める <kbd>Enter</kbd></button>
+        <button class="ghost" id="dev-find">🔍 この先で次に鳴る音を探す <kbd>F</kbd></button>
+      </div>
+
+      <div class="devopts">
+        <label>聴く長さ <select id="dev-len"></select></label>
+        <label class="check"><input type="checkbox" id="dev-use"> クイズに出す <kbd>X</kbd></label>
+      </div>
+    </div>
+
+    <div class="devnav">
+      <button class="ghost" id="dev-prev">← 前の曲 <kbd>↑</kbd></button>
+      <button class="big" id="dev-ok">✓ OK、次の曲へ <kbd>↓</kbd></button>
+    </div>
+    <p class="note" id="dev-save"></p>
+
+    <details class="devkeys">
+      <summary>キーボード操作</summary>
+      <ul>
+        <li><kbd>Space</kbd> 開始位置から聴く</li>
+        <li><kbd>←</kbd> <kbd>→</kbd> 0.05秒ずらす（<kbd>Shift</kbd>を押しながらだと0.01秒、<kbd>,</kbd> <kbd>.</kbd> で0.5秒）</li>
+        <li><kbd>Enter</kbd> 流しながら決める（もう一度押した位置が開始位置）</li>
+        <li><kbd>↓</kbd> OKして次の曲へ　<kbd>↑</kbd> 前の曲へ</li>
+        <li><kbd>F</kbd> この先で次に鳴る音を探す（タブの音声の共有が必要）</li>
+        <li><kbd>X</kbd> クイズに出す／出さない</li>
+      </ul>
+    </details>
+  </section>
+
+  <!-- 曲の設定 -->
+  <section class="view" id="settings" hidden>
+    <h2>曲の設定</h2>
+    <p class="note">曲ごとに「音が鳴り始める位置（開始秒数）」を決めます。クイズではここから「再生時間」の秒数だけ流れます。設定はこのブラウザに保存され、部屋では出題者の設定が使われます。</p>
+
+    <div class="detect">
+      <button class="big" id="det-all">音の出だしを自動検出<small>PCのChrome・Edge専用。出てきた画面で「このタブ」を選び、「タブの音声も共有する」をオンにして共有</small></button>
+      <label class="check"><input type="checkbox" id="det-only-new" checked> まだ調整していない曲だけ</label>
+      <p class="status" id="det-status"></p>
+      <button class="ghost small" id="det-cancel" hidden>中止</button>
+    </div>
+
+    <div class="setbar">
+      <label>「聴く」ボタンで流す長さ <select class="limit" id="set-len"></select></label>
+      <span class="note">曲をタップすると調整パネルが開きます</span>
+    </div>
+    <div class="nowplaying" id="set-now" hidden>
+      <span>♪ <b id="set-now-title"></b>　<b id="set-time">0.00</b> 秒のところ</span>
+      <button class="ghost small" id="set-stop">■ 止める</button>
+    </div>
+    <ul class="songs" id="set-list"></ul>
+    <details class="add">
+      <summary>曲を追加</summary>
+      <label class="field">YouTubeのURL<input id="add-url" placeholder="https://www.youtube.com/watch?v=..."></label>
+      <label class="field">曲名<input id="add-title"></label>
+      <button class="ghost" id="add-go">追加</button>
+    </details>
+    <div class="row">
+      <button class="ghost" id="set-export">設定を書き出す（songs.js用）</button>
+      <button class="ghost" id="set-reset">初期値に戻す</button>
+    </div>
+  </section>
+</main>
+<div id="toast" hidden></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
