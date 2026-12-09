@@ -42,9 +42,15 @@
   <!-- ソロ設定 -->
   <section class="view" id="solo-setup" hidden>
     <h2>ひとりで遊ぶ</h2>
-    <label class="field">再生時間
-      <select class="limit" id="solo-limit"></select>
-    </label>
+    <div class="field">再生時間
+      <div class="limitctl" id="solo-limit">
+        <div class="limitrow">
+          <input type="range" class="lim-range" min="0.1" max="5" step="0.05" aria-label="再生時間（スライド）">
+          <span class="lim-num"><input type="number" class="lim-input" min="0.05" max="60" step="0.01" inputmode="decimal" aria-label="再生時間（秒）">秒</span>
+        </div>
+        <label class="check"><input type="checkbox" class="lim-none"> 制限なし（押すまで流れる）</label>
+      </div>
+    </div>
     <label class="field">問題数
       <select id="solo-total"><option>5</option><option selected>10</option><option>15</option><option>20</option></select>
     </label>
@@ -79,9 +85,15 @@
     <h2>部屋を作る</h2>
     <p class="note">曲は出題者のこの端末だけで流れます。離れて遊ぶときは Discord などの通話でこの端末の音を流してください（回答者のスマホは早押しと4択だけ）。</p>
     <p class="note">💡 出題者は <b>YouTube Premium</b> がおすすめです。このブラウザで YouTube にログインしておくと広告が入らず、テンポよく出題できます（広告が出ても、問題の前の準備中に済ませてから流れます）。</p>
-    <label class="field">再生時間
-      <select class="limit" id="host-limit"></select>
-    </label>
+    <div class="field">再生時間
+      <div class="limitctl" id="host-limit">
+        <div class="limitrow">
+          <input type="range" class="lim-range" min="0.1" max="5" step="0.05" aria-label="再生時間（スライド）">
+          <span class="lim-num"><input type="number" class="lim-input" min="0.05" max="60" step="0.01" inputmode="decimal" aria-label="再生時間（秒）">秒</span>
+        </div>
+        <label class="check"><input type="checkbox" class="lim-none"> 制限なし（押すまで流れる）</label>
+      </div>
+    </div>
     <label class="field">問題数
       <select id="host-total"><option>5</option><option selected>10</option><option>15</option><option>20</option></select>
     </label>

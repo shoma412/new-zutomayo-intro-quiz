@@ -374,3 +374,12 @@ kbd { font: 11px/1 ui-monospace, monospace; border: 1px solid var(--line); borde
 .soloextra .row { margin-top: 0; }
 .soloextra .row button { flex: 1 1 200px; }
 .soloextra .note { margin: 6px 2px 0; font-size: 12px; }
+
+/* 再生時間：スライドバー＋数字の入力 */
+.limitctl { margin-top: 6px; }
+.limitrow { display: flex; align-items: center; gap: 12px; }
+.lim-range { flex: 1; min-width: 0; accent-color: var(--accent); height: 28px; padding: 0; background: none; border: 0; }
+.lim-num { display: flex; align-items: center; gap: 6px; color: var(--text); font-weight: 700; }
+.lim-input { width: 96px; text-align: right; font-size: 18px; font-weight: 700; }
+.limitctl .check { margin-top: 8px; }
+.limitctl.off .limitrow { opacity: .4; }

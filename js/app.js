@@ -49,12 +49,35 @@ document.querySelectorAll("select.limit").forEach((sel) => {
   if (!sel.value) sel.value = "0";
   sel.onchange = () => store.set("zq-limit", +sel.value);
 });
-// クイズ（ひとり・部屋）で実際に流す秒数は、選んだ値＋EXTRA秒。表示も実際の秒数にする
-const EXTRA = 0.5;
-const clipSec = (v) => (v ? Math.round((v + EXTRA) * 100) / 100 : 0);
-["#solo-limit", "#host-limit"].forEach((id) => {
-  [...$(id).options].forEach((o) => { if (+o.value) o.text = `${clipSec(+o.value)}秒`; });
-});
+// クイズ（ひとり・部屋）の再生時間：スライドバーでも、数字の入力でも決められる（0.01秒単位）
+// 保存：zq-limit2 = { sec, none }。none（制限なし）のときは 0 として扱う
+const LIM = { min: 0.05, max: 60, def: 1 };
+const roundSec = (v) => Math.round(v * 100) / 100;
+function setupLimit(root) {
+  const range = root.querySelector(".lim-range"), input = root.querySelector(".lim-input"), none = root.querySelector(".lim-none");
+  const saved = store.get("zq-limit2", { sec: LIM.def, none: false });
+  const show = (sec) => {
+    input.value = sec.toFixed(2);
+    range.value = String(Math.min(+range.max, Math.max(+range.min, sec)));
+  };
+  const save = () => store.set("zq-limit2", { sec: +input.value || LIM.def, none: none.checked });
+  show(saved.sec || LIM.def);
+  none.checked = !!saved.none;
+  const lock = () => { range.disabled = input.disabled = none.checked; root.classList.toggle("off", none.checked); };
+  lock();
+  range.oninput = () => { show(roundSec(+range.value)); save(); };
+  input.oninput = () => { const v = +input.value; if (v >= LIM.min && v <= LIM.max) { range.value = String(Math.min(+range.max, Math.max(+range.min, v))); save(); } };
+  input.onchange = () => { show(roundSec(Math.min(LIM.max, Math.max(LIM.min, +input.value || LIM.def)))); save(); };
+  none.onchange = () => { lock(); save(); };
+  // 別の画面で変えた値に合わせる（ソロと部屋づくりで同じ値を使う）
+  root.sync = () => { const s = store.get("zq-limit2", saved); show(s.sec || LIM.def); none.checked = !!s.none; lock(); };
+}
+const readLimit = (id) => {
+  const root = $(id);
+  if (root.querySelector(".lim-none").checked) return 0;
+  return roundSec(Math.min(LIM.max, Math.max(LIM.min, +root.querySelector(".lim-input").value || LIM.def)));
+};
+["#solo-limit", "#host-limit"].forEach((id) => setupLimit($(id)));
 // 曲の設定の「試し聴き」の長さは、クイズの再生時間とは別に覚えておく
 $("#set-len").options[0].text = "止めるまで流す";
 $("#set-len").value = String(store.get("zq-preview", 0.5));
@@ -168,7 +191,7 @@ const soloBest = () => store.get("zq-best2", 0); // 点数のつけ方を変え�
 
 function startSolo() {
   if (activeSongs().length < 4) return toast("曲が4曲以上必要です");
-  solo.limit = clipSec(+$("#solo-limit").value);
+  solo.limit = readLimit("#solo-limit");
   show("solo");
   solo.qs = shuffle(activeSongs()).slice(0, +$("#solo-total").value);
   solo.i = -1; solo.score = 0; solo.log = [];
@@ -397,7 +420,7 @@ async function createRoom() {
     host.code = code;
     host.path = `rooms/${code}`;
     host.audio = "host"; // 広告で端末ごとにずれるので、鳴らすのは出題者の端末だけにした
-    host.limit = clipSec(+$("#host-limit").value);
+    host.limit = readLimit("#host-limit");
     host.join = $("#host-join").checked;
     host.auto = $("#host-auto").checked;
     host.qs = shuffle(activeSongs()).slice(0, +$("#host-total").value);
@@ -1265,13 +1288,13 @@ document.querySelector(".devnudge").onclick = (e) => {
   if (b) devNudge(+b.dataset.d);
 };
 $("#go-home").onclick = () => show("home");
-$("#btn-solo").onclick = () => show("solo-setup");
+$("#btn-solo").onclick = () => { $("#solo-limit").sync(); show("solo-setup"); };
 $("#solo-start").onclick = startSolo;
 $("#solo-buzz").onclick = soloBuzz;
 $("#solo-replay").onclick = () => { if (solo.state === "playing") soloPlayClip(); };
 $("#solo-more").onclick = soloMore;
 $("#solo-again").onclick = startSolo;
-$("#btn-host").onclick = () => show("host-setup");
+$("#btn-host").onclick = () => { $("#host-limit").sync(); show("host-setup"); };
 $("#host-create").onclick = createRoom;
 $("#host-next").onclick = hostNext;
 $("#host-replay").onclick = hostReplay;
