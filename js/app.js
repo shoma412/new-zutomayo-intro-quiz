@@ -165,7 +165,7 @@ function startSolo() {
   solo.i = -1; solo.score = 0; solo.log = [];
   leaveView = () => { clearInterval(solo.tick); clearClip(); yt?.stop(); stage(false); onYtError = () => {}; };
   onYtError = () => {
-    if (solo.state !== "playing") return;
+    if (solo.state !== "playing" && solo.state !== "prep") return;
     toast("この曲は再生できませんでした。次へ進みます");
     solo.qs.splice(solo.i, 1); solo.i--; nextSolo();
   };
@@ -178,14 +178,22 @@ async function nextSolo() {
   solo.i++;
   if (solo.i >= solo.qs.length) return endSolo();
   const s = solo.qs[solo.i];
-  Object.assign(solo, choicesFor(s), { song: s, state: "ready", elapsed: 0, t0: null });
+  Object.assign(solo, choicesFor(s), { song: s, state: "prep", elapsed: 0, t0: null });
   $("#solo-count").textContent = `第${solo.i + 1}問 / ${solo.qs.length}`;
   $("#solo-score").textContent = `${solo.score} 点`;
   $("#solo-choices").innerHTML = "";
   $("#solo-feedback").textContent = ""; $("#solo-feedback").className = "feedback";
-  const b = $("#solo-buzz"); b.textContent = "▶ 再生"; b.disabled = false; b.classList.remove("next");
+  const b = $("#solo-buzz"); b.classList.remove("next");
+  // 先に音を消して読み込み、広告があればここで済ませる。本編が流れはじめたのを確かめてから「▶ 再生」を押せるようにする
+  solo.state = "prep";
+  b.textContent = "⏳ 準備中…"; b.disabled = true;
+  stage(true, { text: "準備中" });
+  const n = solo.i;
+  await (await ytReady).prepare(s.id, s.start);
+  if (solo.i !== n || solo.state !== "prep" || $("#solo").hidden) return; // その間に次へ進んだ・やめた
+  solo.state = "ready";
+  b.textContent = "▶ 再生"; b.disabled = false;
   stage(true);
-  (await ytReady).cue(s.id, s.start);
 }
 function soloBuzz() {
   const s = solo.song;
