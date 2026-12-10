@@ -26,6 +26,11 @@
   <section class="view" id="home">
     <h1>真夜中の<br><span>イントロ</span>当て</h1>
     <p class="sub">流れはじめたら、わかった瞬間に早押し。</p>
+    <aside class="premium">
+      <span class="yt-badge" aria-hidden="true">▶</span>
+      <div><b>曲を流す人は YouTube Premium 推奨</b>
+      <span>「ひとりで遊ぶ」人と「出題者」の端末で曲が流れます。このブラウザで Premium のアカウントにログインしておくと広告が入らず、テンポよく遊べます（回答者は不要）。</span></div>
+    </aside>
     <div class="menu">
       <button class="big" id="btn-solo"><i class="ico">🎧</i>ひとりで遊ぶ<small>再生時間を選べる・速いほど高得点</small></button>
       <button class="big" id="btn-host"><i class="ico">📡</i>部屋を作る<small>出題者になる</small></button>
@@ -43,6 +48,7 @@
   <!-- ソロ設定 -->
   <section class="view" id="solo-setup" hidden>
     <h2>ひとりで遊ぶ</h2>
+    <aside class="premium compact"><span class="yt-badge" aria-hidden="true">▶</span><div><b>YouTube Premium 推奨</b><span>このブラウザで Premium にログインしておくと広告なしで遊べます</span></div></aside>
     <div class="field">再生時間
       <div class="limitctl" id="solo-limit">
         <div class="limitrow">
@@ -111,8 +117,8 @@
   <!-- 部屋づくり -->
   <section class="view" id="host-setup" hidden>
     <h2>部屋を作る</h2>
+    <aside class="premium tip"><span class="yt-badge" aria-hidden="true">▶</span><div><b>出題者は YouTube Premium 推奨</b><span>このブラウザで Premium にログインしておくと広告が入らず、テンポよく出題できます（広告が出ても、問題の前の準備中に済ませてから流れます）。</span></div></aside>
     <p class="note tip">🔈 曲は出題者のこの端末だけで流れます。離れて遊ぶときは Discord などの通話でこの端末の音を流してください（回答者のスマホは早押しと4択だけ）。</p>
-    <p class="note tip">💡 出題者は <b>YouTube Premium</b> がおすすめです。このブラウザで YouTube にログインしておくと広告が入らず、テンポよく出題できます（広告が出ても、問題の前の準備中に済ませてから流れます）。</p>
     <div class="field">再生時間
       <div class="limitctl" id="host-limit">
         <div class="limitrow">

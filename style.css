@@ -570,8 +570,8 @@ button:focus:not(:focus-visible) { outline: none; }
   #solo-setup > div.field:nth-of-type(2), #solo-setup > label.field { grid-column: 2; }
   /* 部屋づくり：左に設定、右に説明とオプション */
   #host-setup > .tip { grid-column: 2; }
-  #host-setup > p.tip:nth-of-type(1) { grid-row: 2; }
-  #host-setup > p.tip:nth-of-type(2) { grid-row: 3; }
+  #host-setup > p.tip { grid-row: 3; }
+  #host-setup > aside.premium { grid-column: 2; grid-row: 2; margin-bottom: 14px; }
   #host-setup > div.field:nth-of-type(1) { grid-row: 2; }
   #host-setup > div.field:nth-of-type(2) { grid-row: 3; }
   #host-setup > label.field { grid-row: 4; }
@@ -633,3 +633,28 @@ button:focus:not(:focus-visible) { outline: none; }
 #solo, #host, #player { container-type: inline-size; }
 @container (max-width: 470px) { .choices { grid-template-columns: 1fr !important; } }
 @container (min-width: 471px) { .choices { grid-template-columns: 1fr 1fr; } }
+
+/* YouTube Premium のおすすめ（曲を流す人＝ソロ・出題者向け）を目立たせる */
+.premium { display: flex; gap: 12px; align-items: flex-start; margin: 0 0 20px; padding: 12px 14px;
+  border-radius: 14px; border: 1px solid rgba(255, 70, 90, .55);
+  background: linear-gradient(135deg, rgba(255, 40, 70, .16), rgba(255, 207, 63, .07));
+  box-shadow: 0 0 0 1px rgba(255, 70, 90, .12) inset, 0 10px 30px -14px rgba(255, 40, 70, .55);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.premium .yt-badge { flex: none; width: 34px; height: 24px; margin-top: 2px; border-radius: 7px; display: grid; place-items: center;
+  background: #ff1f3d; color: #fff; font-size: 12px; box-shadow: 0 0 16px rgba(255, 31, 61, .55); }
+.premium b { display: block; font-size: 15px; color: #fff; letter-spacing: .02em; }
+.premium span:not(.yt-badge) { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.6; color: #e6dcf5; }
+.premium.compact { margin-bottom: 14px; align-items: center; }
+.premium.compact span:not(.yt-badge) { margin-top: 0; }
+.premium.tip { margin: 0 0 12px; }
+@media (min-width: 960px) {
+  #home .premium { grid-column: 1; max-width: 520px; align-self: start; margin-top: 4px; }
+  #home .sub { margin-bottom: 18px; }
+  #solo-setup > h2 { grid-row: 1; }
+  #solo-setup > .premium { grid-column: 1 / -1; grid-row: 2; }
+  #solo-setup > div.field:nth-of-type(1) { grid-row: 3 / span 2 !important; }
+  #solo-setup > div.field:nth-of-type(2) { grid-row: 3; }
+  #solo-setup > label.field { grid-row: 4; }
+  #solo-setup > .cta { grid-row: 5; }
+  #home .menu { grid-row: 1 / span 4; }
+}
