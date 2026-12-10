@@ -176,7 +176,15 @@ h3 { font-size: 14px; color: var(--muted); margin: 24px 0 8px; font-weight: 600;
 .feedback { font-size: 18px; font-weight: 700; min-height: 1.5em; margin: 16px 0; }
 .feedback.ok { color: var(--ok); }
 .feedback.ng { color: var(--ng); }
-.timer { text-align: center; font-size: 28px; font-weight: 800; color: var(--accent2); min-height: 0; }
+/* 回答のカウントダウン：数字＋減っていくバー。残り3秒で赤くなる */
+.timer { text-align: center; font-size: 28px; font-weight: 800; color: var(--accent2); min-height: 0; margin: 4px 0 8px; }
+.timer:empty { display: none; }
+.timer b { display: block; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.timer i { display: block; height: 6px; margin-top: 6px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; }
+.timer i span { display: block; height: 100%; background: var(--accent2); transition: width .1s linear; }
+.timer.hurry { color: var(--ng); }
+.timer.hurry i span { background: var(--ng); }
+.timer.hurry b { animation: pulse .5s ease-in-out infinite; }
 
 .status { font-size: 17px; font-weight: 700; min-height: 1.4em; color: var(--accent2); }
 

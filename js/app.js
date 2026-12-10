@@ -243,6 +243,7 @@ async function nextSolo() {
   $("#solo-score").textContent = `${solo.score} 点`;
   $("#solo-choices").innerHTML = "";
   $("#solo-feedback").textContent = ""; $("#solo-feedback").className = "feedback";
+  stopAnswerTimer($("#solo-timer"), true);
   const b = $("#solo-buzz"); b.classList.remove("next");
   // 先に音を消して読み込み、広告があればここで済ませる。本編が流れはじめたのを確かめてから「▶ 再生」を押せるようにする
   solo.state = "prep";
@@ -276,6 +277,9 @@ function soloBuzz() {
     stage(true, { text: `${solo.elapsed.toFixed(2)} 秒` });
     $("#solo-buzz").disabled = true;
     renderChoices($("#solo-choices"), solo.choices, soloAnswer);
+    // 選ぶまでの残り時間（マルチと同じ秒数）。0になったら時間切れ
+    startAnswerTimer($("#solo-timer"), performance.now() + ANSWER_SEC * 1000, () => performance.now(),
+      () => { if (!$("#solo").hidden) soloAnswer(-1); });
   } else if (solo.state === "result") {
     nextSolo();
   }
@@ -316,6 +320,8 @@ function soloPlayClip() {
 function soloAnswer(idx) {
   if (solo.state !== "answering") return;
   solo.state = "result";
+  stopAnswerTimer($("#solo-timer"));
+  const timeUp = idx < 0;
   const ok = idx === solo.answer;
   const sc = scoreFor({ ok, limit: solo.limit, sec: solo.elapsed, extra: solo.more * SCORE.moreSec, more: solo.more });
   const pts = sc.pts, rate = sc.mult;
@@ -325,7 +331,7 @@ function soloAnswer(idx) {
   const fb = $("#solo-feedback");
   fb.className = "feedback " + (ok ? "ok" : "ng");
   const moreNote = solo.more ? `（もう少し再生 ${solo.more}回込み）` : "";
-  fb.textContent = ok ? `正解！ ${solo.elapsed.toFixed(2)}秒・×${rate.toFixed(2)}で ${signed(pts)}点${moreNote}` : `ざんねん… ${signed(pts)}点　正解は「${solo.song.title}」`;
+  fb.textContent = ok ? `正解！ ${solo.elapsed.toFixed(2)}秒・×${rate.toFixed(2)}で ${signed(pts)}点${moreNote}` : `${timeUp ? "⏰ 時間切れ…" : "ざんねん…"} ${signed(pts)}点　正解は「${solo.song.title}」`;
   $("#solo-score").textContent = `${solo.score} 点`;
   stage(true, { reveal: true });
   yt.resume();
@@ -409,6 +415,28 @@ function openRanking() {
   loadRanking(rankN).then((l) => renderRanking($("#rank-list"), l, rankN)).catch((e) => ($("#rank-list").innerHTML = `<p class="note">${rankErr(e)}</p>`));
 }
 $("#btn-rank").onclick = openRanking;
+
+// ---------- 回答のカウントダウン（全モード共通） ----------
+// 早押ししてから4択を選ぶまでの残り時間。数字と減っていくバーで見せる。0になったら時間切れ（不正解あつかい）
+// end: 締め切りの時刻 / now: その時刻を計る関数（ソロは performance.now、マルチはサーバー時刻）
+function startAnswerTimer(el, end, now, onEnd) {
+  stopAnswerTimer(el);
+  el.innerHTML = `<b></b><i><span></span></i>`;
+  const num = el.querySelector("b"), bar = el.querySelector("span"), total = ANSWER_SEC * 1000;
+  const tick = () => {
+    const left = Math.max(0, end - now());
+    num.textContent = Math.ceil(left / 1000);
+    bar.style.width = `${(left / total) * 100}%`;
+    el.classList.toggle("hurry", left <= 3000);
+    if (left <= 0) { stopAnswerTimer(el); onEnd?.(); }
+  };
+  tick();
+  el._iv = setInterval(tick, 100);
+}
+function stopAnswerTimer(el, clear = false) {
+  clearInterval(el._iv); el._iv = 0;
+  if (clear) { el.innerHTML = ""; el.classList.remove("hurry"); }
+}
 
 function renderChoices(el, choices, onPick) {
   el.innerHTML = "";
@@ -558,7 +586,7 @@ function openHost() {
   const unwatch = net.watch(host.path, onHostRoom);
   onYtError = (code) => toast(`この曲は再生できませんでした（${code}）。パスしてください`, 4000);
   leaveView = () => {
-    unwatch?.(); clearTimeout(host.answerTimer); clearTimeout(host.autoTimer); clearTimeout(host.prepTimer); clearInterval(host.countdown);
+    unwatch?.(); stopAnswerTimer($("#host-timer"), true); stopAnswerTimer($("#hm-timer"), true); clearTimeout(host.answerTimer); clearTimeout(host.autoTimer); clearTimeout(host.prepTimer); clearInterval(host.countdown);
     clearTimeout(sync.timer); clearClip(); yt?.stop(); stage(false); onYtError = () => {};
   };
 }
@@ -734,6 +762,9 @@ function renderHost(room) {
     next.disabled = q.status !== "done";
   }
   stage(true, { reveal: !!q?.pb?.reveal, playing: q?.status === "playing", text: q?.status === "buzzed" ? "🔔" : q?.status === "prep" ? "準備中" : q ? "♪" : "待機中" });
+  // 回答の残り時間（自分も回答者として参加しているときは、下の自分の欄に出るので出さない）
+  if (q?.status === "buzzed" && !host.join) startAnswerTimer($("#host-timer"), (q.buzzedAt || net.now()) + ANSWER_SEC * 1000, () => net.now());
+  else stopAnswerTimer($("#host-timer"), true);
   const noPb = !q || q.status === "buzzed" || q.status === "prep";
   ["#host-replay", "#host-pause", "#host-resume"].forEach((id) => ($(id).disabled = noPb));
   $("#host-more").disabled = !q || q.status !== "playing";
@@ -790,7 +821,7 @@ function openPlayer(room) {
   sync.token = null;
   const unwatch = net.watch(pl.path, onPlayerRoom);
   leaveView = () => {
-    unwatch?.(); clearInterval(pl.countdown); clearTimeout(sync.timer); yt?.stop(); stage(false);
+    unwatch?.(); stopAnswerTimer($("#pl-timer"), true); clearInterval(pl.countdown); clearTimeout(sync.timer); yt?.stop(); stage(false);
     net.update(pl.path, { [`players/${me.id}/on`]: false });
   };
 }
@@ -818,8 +849,7 @@ function renderAnswer(room, ui, stt, path) {
   const q = room.q;
   const st = $(ui.st), buzz = $(ui.buzz), ch = $(ui.ch), timer = $(ui.timer);
   const locked = !!q?.locked?.[me.id];
-  clearInterval(stt.countdown);
-  timer.textContent = "";
+  stopAnswerTimer(timer, true);
   if (!q) {
     st.textContent = "出題者が始めるのを待っています…";
     buzz.disabled = true; ch.innerHTML = "";
@@ -843,13 +873,12 @@ function renderAnswer(room, ui, stt, path) {
           net.update(path + "/q", { pick: i });
         });
       }
-      const end = (q.buzzedAt || net.now()) + ANSWER_SEC * 1000;
-      const tick = () => { timer.textContent = Math.max(0, Math.ceil((end - net.now()) / 1000)); };
-      tick(); stt.countdown = setInterval(tick, 200);
     } else {
       st.textContent = `🔔 ${nameOf(room, q.buzzer)}さんが回答中…`;
       ch.innerHTML = "";
     }
+    // 残り時間（全員に見せる。0になったら出題者の端末が時間切れとして判定する）
+    startAnswerTimer(timer, (q.buzzedAt || net.now()) + ANSWER_SEC * 1000, () => net.now());
   } else if (q.status === "done") {
     buzz.disabled = true;
     const r = q.result;
