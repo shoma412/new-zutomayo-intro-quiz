@@ -407,3 +407,229 @@ kbd { font: 11px/1 ui-monospace, monospace; border: 1px solid var(--line); borde
 .anssec { margin-top: 6px; }
 .ans-range { flex: 1; min-width: 0; accent-color: var(--accent2); height: 28px; padding: 0; background: none; border: 0; }
 .ans-input { width: 96px; text-align: right; font-size: 18px; font-weight: 700; }
+
+/* =========================================================
+   デザインの仕上げ（全サイズ共通）
+   ========================================================= */
+:root {
+  --glass: rgba(16, 13, 38, .72);
+  --glass-line: rgba(160, 150, 255, .16);
+  --shadow: 0 24px 60px -24px rgba(0, 0, 0, .7), 0 0 0 1px rgba(255, 255, 255, .02) inset;
+}
+/* 画面の高さいっぱいを使う（スマホのアドレスバー分も考える）。ノッチのある端末は余白を足す */
+main {
+  min-height: 100vh; min-height: 100dvh;
+  display: flex; flex-direction: column;
+  padding-top: max(12px, env(safe-area-inset-top));
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
+  padding-bottom: max(32px, env(safe-area-inset-bottom));
+}
+.top { flex: none; min-width: 0; }
+.brand { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pill { flex: none; white-space: nowrap; }
+#go-home { flex: none; white-space: nowrap; }
+.view { width: 100%; }
+/* 動画のない画面は、残りの高さの上下中央に置く（中身が長ければ普通に上から） */
+main:not(:has(#stage:not([hidden]))) > .view { margin-block: auto; }
+
+/* キーボード操作のときだけ、はっきり枠を出す */
+:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+button:focus:not(:focus-visible) { outline: none; }
+
+/* メニュー：アイコン＋右に「›」で、押すと次の画面へ行くことが分かるように */
+.menu .big { position: relative; padding-left: 64px; padding-right: 44px; }
+.menu .big .ico { position: absolute; left: 16px; top: 50%; transform: translateY(-50%);
+  width: 36px; height: 36px; display: grid; place-items: center; font-style: normal; font-size: 18px;
+  border-radius: 10px; background: rgba(255, 255, 255, .05); border: 1px solid var(--glass-line); }
+.menu .big::after { content: "›"; position: absolute; right: 18px; top: 50%; transform: translateY(-50%);
+  font-size: 26px; font-weight: 400; color: var(--muted); transition: transform .15s, color .15s; }
+.menu .big:hover::after { transform: translate(3px, -50%); color: var(--accent); }
+.big { backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+
+/* いちばん押してほしいボタン（スタート・作成・参加・次へ） */
+.big.cta {
+  text-align: center; color: #241700; border: 0;
+  background: linear-gradient(180deg, #ffe07a, var(--accent) 60%, #e9ad12);
+  box-shadow: 0 6px 0 #8a6400, 0 10px 30px -6px rgba(255, 207, 63, .45);
+  font-size: 19px; letter-spacing: .06em;
+}
+.big.cta:hover { filter: brightness(1.05); }
+.big.cta:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 2px 0 #8a6400; }
+.big.cta:disabled { filter: grayscale(.85) brightness(.55); box-shadow: 0 6px 0 #222; }
+.big.cta small { color: #5a4300; }
+
+/* 問題数：ボタンを横に並べて選ぶ（元の select は隠す） */
+.seg-src { display: none; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px;
+  background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; }
+.seg button { border: 0; background: transparent; border-radius: 9px; padding: 10px 4px; font-size: 18px; font-weight: 700; color: var(--muted);
+  transition: background .15s, color .15s; }
+.seg button small { font-size: 12px; margin-left: 2px; font-weight: 600; }
+.seg button:hover { color: var(--text); }
+.seg button[aria-checked="true"] { background: var(--accent); color: #241700; box-shadow: 0 2px 10px -2px rgba(255, 207, 63, .5); }
+
+/* 補足の説明は、色付きの小さな箱に */
+.note.tip { background: rgba(126, 240, 216, .06); border: 1px solid rgba(126, 240, 216, .18); border-radius: 12px; padding: 10px 12px; margin: 0 0 12px; }
+
+/* 4択：左に番号（PCは数字キー 1〜4 で選べる） */
+.choices { counter-reset: ch; }
+.choices button { display: flex; align-items: center; gap: 12px; transition: border-color .12s, background .12s, transform .05s; }
+.choices button::before { counter-increment: ch; content: counter(ch);
+  flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px;
+  font-size: 14px; font-weight: 800; color: var(--muted); background: rgba(255, 255, 255, .05); border: 1px solid var(--line); }
+.choices button:active:not(:disabled) { transform: scale(.99); }
+.choices button.ok::before { background: var(--ok); color: #062b18; border-color: var(--ok); content: "✓"; }
+.choices button.ng::before { background: var(--ng); color: #3b0614; border-color: var(--ng); content: "✕"; }
+
+/* 上の「第○問・点数」をチップに */
+.hud span { background: rgba(255, 255, 255, .05); border: 1px solid var(--glass-line); border-radius: 999px; padding: 3px 12px; }
+.hud span:empty { visibility: hidden; }
+
+/* ランキング・最終結果：順位つきの行 */
+.ranking { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; counter-reset: rk; }
+.ranking li { counter-increment: rk; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px;
+  padding: 10px 14px; border-radius: 12px; background: rgba(255, 255, 255, .035); border: 1px solid var(--glass-line); font-size: 17px; }
+.ranking li::before { content: counter(rk); min-width: 1.6em; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ranking li:nth-child(1)::before { content: "🥇"; }
+.ranking li:nth-child(2)::before { content: "🥈"; }
+.ranking li:nth-child(3)::before { content: "🥉"; }
+.ranking li:first-child { font-size: 20px; border-color: rgba(255, 207, 63, .45); background: rgba(255, 207, 63, .07); }
+.ranking li.me { border-color: var(--accent2); box-shadow: 0 0 0 1px var(--accent2) inset; }
+.ranking > p { margin: 4px 2px; }
+.ranktabs .on { background: rgba(255, 207, 63, .1); }
+
+/* 結果のログ */
+.log { list-style: none; padding: 0; display: grid; gap: 2px; counter-reset: lg; }
+.log li { counter-increment: lg; display: flex; gap: 10px; align-items: baseline; padding: 4px 2px; border-bottom: 1px dashed var(--glass-line); line-height: 1.5; }
+.log li::before { content: counter(lg); min-width: 1.4em; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.log li small { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* スマホを横向きにしたとき：動画が画面を埋めて早押しが見えなくならないように */
+@media (max-width: 959px) {
+  #stage { width: min(100%, calc(44dvh * 16 / 9)); margin-inline: auto; }
+}
+/* 小さいスマホ */
+@media (max-width: 360px) {
+  main { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+  h1 { font-size: 34px; }
+  .code { font-size: 36px; }
+  .pill { display: none; }
+}
+.roominfo { flex-wrap: wrap; }
+.roominfo > div:first-child { min-width: 0; }
+
+/* =========================================================
+   タブレット以上：画面はガラスのパネルに載せて、背景の上でも読みやすく
+   ========================================================= */
+@media (min-width: 720px) {
+  main { max-width: 760px; }
+  .view:not(#home) {
+    background: var(--glass); border: 1px solid var(--glass-line); border-radius: 22px;
+    padding: 24px 28px 28px; box-shadow: var(--shadow);
+    backdrop-filter: blur(16px) saturate(1.2); -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  }
+  .view:not(#home) > h2:first-child { margin-top: 0; }
+}
+
+/* =========================================================
+   PC：横幅を活かして2列に。中身は上下中央
+   ========================================================= */
+@media (min-width: 960px) {
+  main { max-width: 1320px; padding-left: 40px; padding-right: 40px; padding-bottom: 40px; }
+  .top { height: 60px; }
+  .brand { font-size: 17px; }
+  h2 { font-size: 28px; }
+
+  .view { max-width: 760px; margin-inline: auto; }
+
+  /* トップ：見出しは大きく、メニューは右に */
+  #home { max-width: 1180px; min-height: 0; column-gap: 80px; }
+  #home h1 { font-size: clamp(56px, 5.4vw, 84px); text-shadow: 0 6px 40px rgba(0, 0, 0, .55); }
+  #home .sub { font-size: 19px; }
+  #home .menu { gap: 14px; }
+  #home .big { padding: 22px 52px 22px 76px; font-size: 21px; }
+  #home .big .ico { left: 20px; width: 40px; height: 40px; font-size: 20px; }
+
+  /* 設定の画面：左に設定、右に補足・オプション、下にスタート */
+  #solo-setup, #host-setup {
+    max-width: 1080px; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    column-gap: 28px; align-items: start; padding: 32px 36px 36px;
+  }
+  #solo-setup > *, #host-setup > * { grid-column: 1; min-width: 0; }
+  #solo-setup > h2, #host-setup > h2 { grid-column: 1 / -1; margin-bottom: 20px; }
+  #solo-setup > .cta, #host-setup > .cta { grid-column: 1 / -1; margin-top: 8px; padding: 20px; font-size: 21px; }
+  /* 設定の1項目ずつを小さな箱に */
+  #solo-setup > .field, #host-setup > .field, #host-setup > fieldset {
+    background: rgba(255, 255, 255, .03); border: 1px solid var(--glass-line); border-radius: 16px; padding: 14px 16px; margin-bottom: 14px;
+    font-size: 14px; font-weight: 600; align-content: start;
+  }
+  #solo-setup > .field .note, #host-setup > .field .note { font-weight: 400; margin: 6px 0 0; }
+  /* ソロ：再生時間は左、回答時間と問題数は右 */
+  #solo-setup > div.field:nth-of-type(1) { grid-row: 2 / span 2; align-self: stretch; }
+  #solo-setup > div.field:nth-of-type(2), #solo-setup > label.field { grid-column: 2; }
+  /* 部屋づくり：左に設定、右に説明とオプション */
+  #host-setup > .tip { grid-column: 2; }
+  #host-setup > p.tip:nth-of-type(1) { grid-row: 2; }
+  #host-setup > p.tip:nth-of-type(2) { grid-row: 3; }
+  #host-setup > div.field:nth-of-type(1) { grid-row: 2; }
+  #host-setup > div.field:nth-of-type(2) { grid-row: 3; }
+  #host-setup > label.field { grid-row: 4; }
+  #host-setup > fieldset { grid-column: 2; grid-row: 4 / span 2; align-self: stretch; }
+  #host-setup > .cta { grid-row: 6; }
+
+  /* ソロの結果：左に点数と内訳、右にランキング */
+  #solo-end { max-width: 1080px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto auto 1fr auto; column-gap: 36px; padding: 32px 36px; }
+  #solo-end > * { grid-column: 1; min-width: 0; }
+  #solo-end > .total { font-size: 64px; line-height: 1; margin-bottom: 8px; }
+  #solo-end > .rankform { grid-column: 2; grid-row: 1 / span 2; margin-top: 0; align-self: start; }
+  #solo-end > .rankhead { grid-column: 2; grid-row: 3; margin-top: 0; align-self: start; }
+  #solo-end > #solo-rank { grid-column: 2; grid-row: 4; align-self: start; max-height: 52vh; overflow: auto; }
+  #solo-end > .log { grid-row: 3 / span 2; }
+  #solo-end > .row { grid-column: 1 / -1; }
+  #solo-end > .row .cta { max-width: 420px; margin: 0 auto; }
+
+  #rank, #join, #final { max-width: 720px; padding: 32px 36px; }
+  #rank-list { max-height: 60vh; overflow: auto; }
+
+  /* 回答者の画面：左で早押し、右にスコア表 */
+  #player { max-width: 1080px; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr); column-gap: 32px; align-items: start; padding: 28px 32px; }
+  #player > * { grid-column: 1; min-width: 0; }
+  #player > h3 { grid-column: 2; grid-row: 1; margin-top: 0; }
+  #player > .players { grid-column: 2; grid-row: 2 / span 6; }
+
+  /* 動画を使う画面（ソロ・出題者）：左に動画、右に操作。高さの中央にそろえる */
+  main:has(#stage:not([hidden])) { grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1.3fr) minmax(420px, 1fr); column-gap: 36px; }
+  main:has(#stage:not([hidden])) > #stage {
+    grid-row: 2; align-self: center; margin: 0;
+    box-shadow: var(--shadow), 0 0 80px -20px rgba(126, 100, 255, .35); border-radius: 22px;
+  }
+  main:has(#stage:not([hidden])) > .view { grid-row: 2; align-self: center; }
+  main.tall:has(#stage:not([hidden])) > #stage { align-self: start; position: sticky; top: 24px; }
+  main.tall:has(#stage:not([hidden])) > .view { align-self: start; }
+  /* 部屋の情報は少しコンパクトに */
+  #host .code { font-size: 40px; }
+  #host-qr svg { width: 88px; height: 88px; }
+  /* 早押しボタンの下に、PC向けのキーのヒント */
+  #solo-buzz::after, #pl-buzz::after, #hm-buzz::after { content: "Space"; display: block; margin-top: 6px;
+    font: 600 12px/1 ui-monospace, monospace; letter-spacing: .08em; opacity: .55; }
+  .buzz.next::after, .buzz:disabled::after { display: none !important; }
+}
+
+/* 横に広い画面：動画をもう少し大きく */
+@media (min-width: 1500px) {
+  main { max-width: 1480px; }
+}
+/* PCでも高さが低い画面（ノートPCを縮めたときなど）：余白を詰める */
+@media (min-width: 960px) and (max-height: 760px) {
+  .top { height: 48px; }
+  #home h1 { font-size: clamp(44px, 4.4vw, 64px); }
+  #home .big { padding-top: 16px; padding-bottom: 16px; }
+  .view:not(#home) { padding-top: 20px !important; padding-bottom: 22px !important; }
+  .buzz { min-height: 140px; }
+  #player .buzz { min-height: 170px; }
+}
+/* 早押しの画面は、パネルの幅に合わせて4択を1列／2列に切り替える */
+#solo, #host, #player { container-type: inline-size; }
+@container (max-width: 470px) { .choices { grid-template-columns: 1fr !important; } }
+@container (min-width: 471px) { .choices { grid-template-columns: 1fr 1fr; } }

@@ -1473,6 +1473,42 @@ document.addEventListener("keydown", (e) => {
   if (!$("#host").hidden && host.join) { e.preventDefault(); if (!$("#hm-buzz").disabled) hostBuzz(); }
 });
 
+// PC：右の操作パネルが画面より高いときは、動画を上に寄せてスクロールについてくるようにする（CSS の main.tall）
+const tallCheck = () => {
+  const v = [...document.querySelectorAll(".view")].find((x) => !x.hidden);
+  document.querySelector("main").classList.toggle("tall", !!v && v.offsetHeight > innerHeight - 120);
+};
+new ResizeObserver(tallCheck).observe(document.querySelector("main"));
+addEventListener("resize", tallCheck);
+
+// 4択は数字キー 1〜4 でも選べる（PC）
+document.addEventListener("keydown", (e) => {
+  if (e.target.matches("input, select, textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
+  const n = /^(?:Digit|Numpad)([1-4])$/.exec(e.code)?.[1];
+  if (!n) return;
+  const view = [...document.querySelectorAll(".view")].find((v) => !v.hidden);
+  const btn = view?.querySelectorAll(".choices button")[n - 1];
+  if (btn && !btn.disabled && btn.offsetParent) { e.preventDefault(); btn.click(); }
+});
+
+// 問題数は、選択肢を並べたボタン（セグメント）で選ぶ。中身は元の select のまま
+function segmentize(sel, unit = "") {
+  const seg = document.createElement("div");
+  seg.className = "seg"; seg.setAttribute("role", "radiogroup");
+  const draw = () => seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.v === sel.value)));
+  [...sel.options].forEach((o) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.setAttribute("role", "radio"); b.dataset.v = o.value;
+    b.innerHTML = `${esc(o.text)}<small>${unit}</small>`;
+    b.onclick = () => { sel.value = o.value; sel.dispatchEvent(new Event("change")); draw(); };
+    seg.appendChild(b);
+  });
+  sel.classList.add("seg-src"); sel.after(seg); draw();
+  sel.addEventListener("change", draw);
+}
+segmentize($("#solo-total"), "問");
+segmentize($("#host-total"), "問");
+
 // ?room=ABCD で開いたら参加画面へ
 const qRoom = new URLSearchParams(location.search).get("room");
 if (qRoom) { $("#join-code").value = qRoom.toUpperCase(); show("join"); }

@@ -27,10 +27,10 @@
     <h1>真夜中の<br><span>イントロ</span>当て</h1>
     <p class="sub">流れはじめたら、わかった瞬間に早押し。</p>
     <div class="menu">
-      <button class="big" id="btn-solo">ひとりで遊ぶ<small>再生時間を選べる・速いほど高得点</small></button>
-      <button class="big" id="btn-host">部屋を作る<small>出題者になる</small></button>
-      <button class="big" id="btn-join">部屋に入る<small>回答者になる</small></button>
-      <button class="big" id="btn-rank">🏆 ランキング<small>ひとりで遊ぶの最高点（みんなの記録）</small></button>
+      <button class="big" id="btn-solo"><i class="ico">🎧</i>ひとりで遊ぶ<small>再生時間を選べる・速いほど高得点</small></button>
+      <button class="big" id="btn-host"><i class="ico">📡</i>部屋を作る<small>出題者になる</small></button>
+      <button class="big" id="btn-join"><i class="ico">🔔</i>部屋に入る<small>回答者になる</small></button>
+      <button class="big" id="btn-rank"><i class="ico">🏆</i>ランキング<small>ひとりで遊ぶの最高点（みんなの記録）</small></button>
       <button class="ghost devbtn" id="btn-dev">🛠 開発者モード</button>
       <form class="devlock" id="dev-lock" hidden>
         <input type="password" id="dev-pass" placeholder="パスワード" autocomplete="off">
@@ -64,7 +64,7 @@
     <label class="field">問題数
       <select id="solo-total"><option>5</option><option selected>10</option><option>15</option><option>20</option></select>
     </label>
-    <button class="big" id="solo-start">スタート</button>
+    <button class="big cta" id="solo-start">スタート</button>
   </section>
 
   <!-- ソロ -->
@@ -97,7 +97,7 @@
     </form>
     <h3 class="rankhead" id="solo-rank-head"></h3>
     <ol class="ranking" id="solo-rank"></ol>
-    <div class="row"><button class="big" id="solo-again">もう一度</button></div>
+    <div class="row"><button class="big cta" id="solo-again">もう一度</button></div>
   </section>
 
   <!-- ランキング -->
@@ -111,8 +111,8 @@
   <!-- 部屋づくり -->
   <section class="view" id="host-setup" hidden>
     <h2>部屋を作る</h2>
-    <p class="note">曲は出題者のこの端末だけで流れます。離れて遊ぶときは Discord などの通話でこの端末の音を流してください（回答者のスマホは早押しと4択だけ）。</p>
-    <p class="note">💡 出題者は <b>YouTube Premium</b> がおすすめです。このブラウザで YouTube にログインしておくと広告が入らず、テンポよく出題できます（広告が出ても、問題の前の準備中に済ませてから流れます）。</p>
+    <p class="note tip">🔈 曲は出題者のこの端末だけで流れます。離れて遊ぶときは Discord などの通話でこの端末の音を流してください（回答者のスマホは早押しと4択だけ）。</p>
+    <p class="note tip">💡 出題者は <b>YouTube Premium</b> がおすすめです。このブラウザで YouTube にログインしておくと広告が入らず、テンポよく出題できます（広告が出ても、問題の前の準備中に済ませてから流れます）。</p>
     <div class="field">再生時間
       <div class="limitctl" id="host-limit">
         <div class="limitrow">
@@ -140,7 +140,7 @@
       <label class="field" id="host-name-wrap" hidden>自分の名前<input id="host-name" maxlength="12" placeholder="なまえ"></label>
       <label class="check"><input type="checkbox" id="host-auto"> 答え合わせのあと、5秒で自動的に次の問題へ</label>
     </fieldset>
-    <button class="big" id="host-create">作成する</button>
+    <button class="big cta" id="host-create">作成する</button>
   </section>
 
   <!-- 出題者 -->
@@ -163,7 +163,7 @@
     </div>
 
     <div class="controls">
-      <button class="big" id="host-next">最初の問題を流す</button>
+      <button class="big cta" id="host-next">最初の問題を流す</button>
     </div>
     <div class="pbctl">
       <div class="lbl">再生の操作</div>
@@ -188,7 +188,7 @@
     <h2>部屋に入る</h2>
     <label class="field">部屋コード<input id="join-code" maxlength="4" autocomplete="off" inputmode="latin" placeholder="ABCD"></label>
     <label class="field">名前<input id="join-name" maxlength="12" placeholder="なまえ"></label>
-    <button class="big" id="join-go">参加する</button>
+    <button class="big cta" id="join-go">参加する</button>
     <p class="note" id="join-error"></p>
   </section>
 
