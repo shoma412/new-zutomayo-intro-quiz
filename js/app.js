@@ -220,6 +220,7 @@ function startSolo() {
   if (activeSongs().length < 4) return toast("曲が4曲以上必要です");
   solo.limit = readLimit("#solo-limit");
   show("solo");
+  solo.ans = readAnswerSec("#solo-ans");
   solo.total = +$("#solo-total").value; // ランキングの区分（再生できない曲を飛ばして問題数が減っても、選んだ数で記録）
   solo.qs = shuffle(activeSongs()).slice(0, solo.total);
   solo.i = -1; solo.score = 0; solo.log = [];
@@ -278,7 +279,7 @@ function soloBuzz() {
     $("#solo-buzz").disabled = true;
     renderChoices($("#solo-choices"), solo.choices, soloAnswer);
     // 選ぶまでの残り時間（マルチと同じ秒数）。0になったら時間切れ
-    startAnswerTimer($("#solo-timer"), performance.now() + ANSWER_SEC * 1000, () => performance.now(),
+    startAnswerTimer($("#solo-timer"), performance.now() + solo.ans * 1000, () => performance.now(), solo.ans,
       () => { if (!$("#solo").hidden) soloAnswer(-1); });
   } else if (solo.state === "result") {
     nextSolo();
@@ -419,10 +420,11 @@ $("#btn-rank").onclick = openRanking;
 // ---------- 回答のカウントダウン（全モード共通） ----------
 // 早押ししてから4択を選ぶまでの残り時間。数字と減っていくバーで見せる。0になったら時間切れ（不正解あつかい）
 // end: 締め切りの時刻 / now: その時刻を計る関数（ソロは performance.now、マルチはサーバー時刻）
-function startAnswerTimer(el, end, now, onEnd) {
+// sec: 制限時間（秒。バーの長さの基準）
+function startAnswerTimer(el, end, now, sec, onEnd) {
   stopAnswerTimer(el);
   el.innerHTML = `<b></b><i><span></span></i>`;
-  const num = el.querySelector("b"), bar = el.querySelector("span"), total = ANSWER_SEC * 1000;
+  const num = el.querySelector("b"), bar = el.querySelector("span"), total = sec * 1000;
   const tick = () => {
     const left = Math.max(0, end - now());
     num.textContent = Math.ceil(left / 1000);
@@ -512,7 +514,22 @@ const nameOf = (room, id) => room?.players?.[id]?.name || "だれか";
 // 出題者
 // =====================================================
 const host = {};
-const ANSWER_SEC = 10;
+// 回答の制限時間（秒）。ソロと部屋づくりの画面で決められる（3〜10秒、ふつうは10秒）
+const ANS = { min: 3, max: 10, def: 10 };
+const clampAns = (v) => Math.round(Math.min(ANS.max, Math.max(ANS.min, +v || ANS.def)));
+function setupAnswerSec(root) {
+  const range = root.querySelector(".ans-range"), input = root.querySelector(".ans-input");
+  const show = (v) => { input.value = v; range.value = String(Math.min(+range.max, Math.max(+range.min, v))); };
+  root.sync = () => show(clampAns(store.get("zq-answer", ANS.def)));
+  root.sync();
+  range.oninput = () => { show(+range.value); store.set("zq-answer", +range.value); };
+  input.oninput = () => { const v = +input.value; if (v >= ANS.min && v <= ANS.max) { range.value = String(Math.min(+range.max, Math.max(+range.min, v))); store.set("zq-answer", Math.round(v)); } };
+  input.onchange = () => { const v = clampAns(input.value); show(v); store.set("zq-answer", v); };
+}
+["#solo-ans", "#host-ans"].forEach((id) => setupAnswerSec($(id)));
+const readAnswerSec = (id) => clampAns($(id).querySelector(".ans-input").value);
+// 部屋の制限時間（古い部屋には無いので10秒）
+const roomAns = (room) => room?.answerSec || ANS.def;
 const PREP_MAX = 12000; // 準備が終わらない人がいても、この時間で始める
 // 準備が終わっていない回答者（全員の端末で鳴らすときだけ待つ。出題者自身は host.readyN で見る）
 const prepWaiting = (room) => room.audio !== "all" ? [] :
@@ -550,7 +567,7 @@ async function createRoom() {
     host.i = -1;
     host.token = 0;
     host.autoKey = null;
-    const room = { createdAt: net.now(), audio: host.audio, limit: host.limit, total: host.qs.length, phase: "lobby" };
+    const room = { createdAt: net.now(), audio: host.audio, limit: host.limit, answerSec: readAnswerSec("#host-ans"), total: host.qs.length, phase: "lobby" };
     if (host.join) {
       // 出題者も回答者の1人として参加する
       me.name = $("#host-name").value.trim() || "出題者";
@@ -620,7 +637,7 @@ function onHostRoom(room) {
       pb: { token: ++host.token, state: "pause", from: pos, at: net.now() },
     });
     clearTimeout(host.answerTimer);
-    host.answerTimer = setTimeout(() => judge(-1), (ANSWER_SEC + 1) * 1000);
+    host.answerTimer = setTimeout(() => judge(-1), (roomAns(host.room) + 1) * 1000);
   }
   // 回答が届いた → 判定
   if (q?.status === "buzzed" && q.pick != null) judge(q.pick);
@@ -763,7 +780,7 @@ function renderHost(room) {
   }
   stage(true, { reveal: !!q?.pb?.reveal, playing: q?.status === "playing", text: q?.status === "buzzed" ? "🔔" : q?.status === "prep" ? "準備中" : q ? "♪" : "待機中" });
   // 回答の残り時間（自分も回答者として参加しているときは、下の自分の欄に出るので出さない）
-  if (q?.status === "buzzed" && !host.join) startAnswerTimer($("#host-timer"), (q.buzzedAt || net.now()) + ANSWER_SEC * 1000, () => net.now());
+  if (q?.status === "buzzed" && !host.join) startAnswerTimer($("#host-timer"), (q.buzzedAt || net.now()) + roomAns(room) * 1000, () => net.now(), roomAns(room));
   else stopAnswerTimer($("#host-timer"), true);
   const noPb = !q || q.status === "buzzed" || q.status === "prep";
   ["#host-replay", "#host-pause", "#host-resume"].forEach((id) => ($(id).disabled = noPb));
@@ -878,7 +895,7 @@ function renderAnswer(room, ui, stt, path) {
       ch.innerHTML = "";
     }
     // 残り時間（全員に見せる。0になったら出題者の端末が時間切れとして判定する）
-    startAnswerTimer(timer, (q.buzzedAt || net.now()) + ANSWER_SEC * 1000, () => net.now());
+    startAnswerTimer(timer, (q.buzzedAt || net.now()) + roomAns(room) * 1000, () => net.now(), roomAns(room));
   } else if (q.status === "done") {
     buzz.disabled = true;
     const r = q.result;
@@ -1414,13 +1431,13 @@ document.querySelector(".devnudge").onclick = (e) => {
   if (b) devNudge(+b.dataset.d);
 };
 $("#go-home").onclick = () => show("home");
-$("#btn-solo").onclick = () => { $("#solo-limit").sync(); show("solo-setup"); };
+$("#btn-solo").onclick = () => { $("#solo-limit").sync(); $("#solo-ans").sync(); show("solo-setup"); };
 $("#solo-start").onclick = startSolo;
 $("#solo-buzz").onclick = soloBuzz;
 $("#solo-replay").onclick = () => { if (solo.state === "playing") soloPlayClip(); };
 $("#solo-more").onclick = soloMore;
 $("#solo-again").onclick = startSolo;
-$("#btn-host").onclick = () => { $("#host-limit").sync(); show("host-setup"); };
+$("#btn-host").onclick = () => { $("#host-limit").sync(); $("#host-ans").sync(); show("host-setup"); };
 $("#host-create").onclick = createRoom;
 $("#host-next").onclick = hostNext;
 $("#host-replay").onclick = hostReplay;
