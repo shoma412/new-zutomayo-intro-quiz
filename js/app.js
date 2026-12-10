@@ -51,15 +51,15 @@ document.querySelectorAll("select.limit").forEach((sel) => {
 });
 // ---------- 点数（ソロもマルチも共通） ----------
 // 点数 = 速さの点 × 聴いた長さの倍率
-//   速さの点：音が鳴りはじめてから押すまでの秒数（0.01秒単位）。10000点から0.01秒ごとに6点減る（最低1000点）
+//   速さの点：音が鳴りはじめてから押すまでの秒数（0.01秒単位）。10000点から0.01秒ごとに12点減る（1秒で8800点、3秒で6400点、最低1000点）
 //   倍率　　：聴いた音の長さ（再生時間＋もう少し再生・おかわりの分）が短いほど高い。
 //             5秒で×1.00、1秒で×1.81、0.3秒で×2.42、0.1秒以下で×2.98（最大×3、最小×0.5）
-//             「制限なし」は押すまでに聴いた秒数で決まる
+//             「制限なし」は押すまでに聴いた秒数で決めて、さらに×0.6（わかるまで聴けるぶん控えめ）
 //   もう少し再生（ソロ）：聴く長さが1秒増えるうえ、1回ごとにさらに×0.95
 //             → 最初から長い再生時間を選んだときより少しだけ低くなる
 //   不正解・時間切れ：その倍率での最高点の4割を減点（4択の当てずっぽうは平均すると損になる）
-// 数値は tools/score_sim.py でシミュレーションして決めた
-const SCORE = { max: 10000, min: 1000, perSec: 600, k: 0.35, refSec: 5, multMin: 0.5, multMax: 3, floorSec: 0.1, wrongRate: 0.4, moreSec: 1, moreRate: 0.95 };
+// 数値は tools/score_sim.py と tools/rank_sim.py（ランキングを何万回も再現）でシミュレーションして決めた
+const SCORE = { max: 10000, min: 1000, perSec: 1200, k: 0.35, refSec: 5, multMin: 0.5, multMax: 3, floorSec: 0.1, wrongRate: 0.4, moreSec: 1, moreRate: 0.95, unlimitedRate: 0.6 };
 const roundTo = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 const speedPoints = (sec) => Math.max(SCORE.min, Math.round(SCORE.max - roundTo(Math.max(0, sec)) * SCORE.perSec));
 const heardMult = (sec) => Math.max(SCORE.multMin, Math.min(SCORE.multMax, 1 + SCORE.k * Math.log2(SCORE.refSec / Math.max(SCORE.floorSec, sec))));
@@ -68,8 +68,10 @@ const heardMult = (sec) => Math.max(SCORE.multMin, Math.min(SCORE.multMax, 1 + S
 function scoreFor({ ok, limit, sec, extra = 0, more = 0, free = false }) {
   let heard = (limit || 0) + extra;
   if (!limit || free) heard = Math.max(heard, sec);
-  const mult = roundTo(heardMult(heard) * SCORE.moreRate ** more);
-  const pts = ok ? Math.round(speedPoints(sec) * mult) : -Math.round(SCORE.wrongRate * SCORE.max * heardMult(heard));
+  // 制限なしは、わかるまで聴けるぶん倍率を控えめに（出題者が「続きから」流したときは回答者のせいではないのでそのまま）
+  const base = heardMult(heard) * (limit ? 1 : SCORE.unlimitedRate);
+  const mult = roundTo(base * SCORE.moreRate ** more);
+  const pts = ok ? Math.round(speedPoints(sec) * mult) : -Math.round(SCORE.wrongRate * SCORE.max * base);
   return { pts, mult, heard: roundTo(heard) };
 }
 const signed = (n) => (n > 0 ? `+${n}` : `${n}`);
@@ -84,7 +86,7 @@ function setupLimit(root) {
   const hint = root.querySelector(".lim-hint");
   // 短いほど点の倍率が高いことを、その場で見せる
   const showHint = () => {
-    if (none.checked) { hint.textContent = "点の倍率：押すまでに聴いた秒数で決まる（すぐ押すほど高い）"; return; }
+    if (none.checked) { hint.textContent = "点の倍率：押すまでに聴いた秒数で決まり、さらに×0.6（すぐ押すほど高い。安全だけど控えめ）"; return; }
     const m = heardMult(+input.value || LIM.def);
     hint.textContent = `点の倍率 ×${m.toFixed(2)}（短いほど高い／5秒で×1.00）`;
   };
@@ -212,7 +214,7 @@ if (!isOnline()) {
 // =====================================================
 
 const solo = {};
-const soloBest = () => store.get("zq-best3", 0); // 点数のつけ方を変えたので、前の自己ベストとは別に記録
+const soloBest = () => store.get("zq-best4", 0); // 点数のつけ方を変えたので、前の自己ベストとは別に記録
 
 function startSolo() {
   if (activeSongs().length < 4) return toast("曲が4曲以上必要です");
@@ -333,7 +335,7 @@ function soloAnswer(idx) {
 }
 function endSolo() {
   const best = soloBest();
-  if (solo.score > best) store.set("zq-best3", solo.score);
+  if (solo.score > best) store.set("zq-best4", solo.score);
   show("solo-end");
   const correct = solo.log.filter((l) => l.ok).length;
   $("#solo-result").innerHTML = `${solo.score}<small style="font-size:16px"> 点</small>`;
