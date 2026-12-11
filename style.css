@@ -658,3 +658,52 @@ button:focus:not(:focus-visible) { outline: none; }
   #solo-setup > .cta { grid-row: 5; }
   #home .menu { grid-row: 1 / span 4; }
 }
+
+/* =========================================================
+   見やすさの調整：背景の夜景の上でも文字が読めるように
+   ・画面はどのサイズでも濃いめのパネルに載せる（スマホでも透けない）
+   ・パネルの外に出る文字（トップの見出しなど）には黒い縁取りを付ける
+   ========================================================= */
+:root {
+  --muted: #b9b2e0;                     /* 補足の文字を少し明るく */
+  --glass: rgba(13, 10, 32, .9);        /* パネルをほぼ不透明に */
+  --glass-line: rgba(170, 160, 255, .22);
+  /* 文字の縁取り（上下左右に黒い影を重ねる） */
+  --edge: 0 0 1px #000, 1px 1px 0 rgba(0, 0, 0, .85), -1px -1px 0 rgba(0, 0, 0, .85),
+          1px -1px 0 rgba(0, 0, 0, .85), -1px 1px 0 rgba(0, 0, 0, .85), 0 2px 6px rgba(0, 0, 0, .8);
+  --edge-big: 2px 2px 0 #05040f, -2px -2px 0 #05040f, 2px -2px 0 #05040f, -2px 2px 0 #05040f,
+              0 2px 0 #05040f, 0 -2px 0 #05040f, 2px 0 0 #05040f, -2px 0 0 #05040f, 0 6px 24px rgba(0, 0, 0, .8);
+}
+/* パネルの中の文字にも、うっすら影を付けて輪郭をはっきりさせる */
+body { text-shadow: 0 1px 2px rgba(0, 0, 0, .55); }
+
+/* 画面のパネル：スマホでも出す */
+.view:not(#home) {
+  background: var(--glass); border: 1px solid var(--glass-line); border-radius: 18px;
+  padding: 18px 16px 22px; box-shadow: var(--shadow);
+  backdrop-filter: blur(16px) saturate(1.2); -webkit-backdrop-filter: blur(16px) saturate(1.2);
+}
+.view:not(#home) > h2:first-child { margin-top: 0; }
+@media (min-width: 720px) { .view:not(#home) { border-radius: 22px; padding: 24px 28px 28px; } }
+
+/* パネルの外に出る文字：縁取り */
+.top .brand, .top .link, #home h1, #home .sub, #home > .note { text-shadow: var(--edge); }
+#home h1 { text-shadow: var(--edge-big); }
+#home h1 span { text-shadow: var(--edge-big), 0 0 24px rgba(255, 207, 63, .45); }
+.brand { color: #d4cef5; }
+.pill { background: rgba(13, 10, 32, .85); color: #d4cef5; }
+
+/* 透けていた部品に下地を付ける */
+.ghost { background: rgba(20, 16, 44, .88); }
+.ghost:disabled { background: rgba(20, 16, 44, .6); }
+.devbtn { color: #d4cef5; }
+.big { background: linear-gradient(135deg, #221d42, #17132f); }
+.premium { background: linear-gradient(135deg, rgba(255, 40, 70, .22), rgba(255, 207, 63, .08)), rgba(22, 14, 38, .92); }
+@media (min-width: 960px) { #solo-setup > .field, #host-setup > .field, #host-setup > fieldset { background-color: rgba(255, 255, 255, .045); } }
+.hud span, .ranking li, .menu .big .ico { background-color: rgba(255, 255, 255, .07); }
+
+/* 黄色や白の上に乗る濃い色の文字には影を付けない（にじんで見えるので） */
+.big.cta, .big.cta *, .seg button[aria-checked="true"], .choices button.ok::before, .choices button.ng::before,
+.premium .yt-badge { text-shadow: none; }
+/* トップの見出し：バンド名は1行に収まる大きさで上に、その下に大きく「イントロクイズ」 */
+#home h1 .band { display: block; font-size: .56em; line-height: 1.3; white-space: nowrap; margin-bottom: .12em; color: var(--text); letter-spacing: .02em; }
