@@ -49,6 +49,11 @@ for L in Ls+[0]:
     for t in (0.2,0.5,1):
         ev = 0.25*score(L,t,True)[0] + 0.75*score(L,t,False)[0]
         if ev>=0: bad.append(("当てずっぽうが得",L,t,round(ev)))
+# 回答の制限時間を最短（3秒、正解だけ×1.175）にして、0秒で押して当てずっぽうでも損になるか
+for L in Ls+[0]:
+    for t in (0,0.1,0.2,0.5,1):
+        ev = 0.25*score(L,t,True)[0]*1.175 + 0.75*score(L,t,False)[0]
+        if ev>=0: bad.append(("回答3秒で当てずっぽうが得",L,t,round(ev)))
 print("\n性質チェック:", "OK" if not bad else bad[:10])
 
 # ---- モンテカルロ：上手い人の「L選び」戦略 ----

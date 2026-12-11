@@ -50,7 +50,7 @@ document.querySelectorAll("select.limit").forEach((sel) => {
   sel.onchange = () => store.set("zq-limit", +sel.value);
 });
 // ---------- 点数（ソロもマルチも共通） ----------
-// 点数 = 速さの点 × 聴いた長さの倍率
+// 点数 = 速さの点 × 聴いた長さの倍率 × 回答の制限時間の倍率
 //   速さの点：音が鳴りはじめてから押すまでの秒数（0.01秒単位）。10000点から0.01秒ごとに12点減る（1秒で8800点、3秒で6400点、最低1000点）
 //   倍率　　：聴いた音の長さ（再生時間＋もう少し再生・おかわりの分）が短いほど高い。
 //             5秒で×1.00、1秒で×1.81、0.3秒で×2.42、0.1秒以下で×2.98（最大×3、最小×0.5）
@@ -58,19 +58,26 @@ document.querySelectorAll("select.limit").forEach((sel) => {
 //   もう少し再生（ソロ）：聴く長さが1秒増えるうえ、1回ごとにさらに×0.95
 //             → 最初から長い再生時間を選んだときより少しだけ低くなる
 //   不正解・時間切れ：その倍率での最高点の4割を減点（4択の当てずっぽうは平均すると損になる）
+//   回答の制限時間の倍率：10秒で×1.00、1秒短くするごとに+0.025（6秒で×1.10、5秒で×1.13、3秒で×1.18）
+//             正解したときだけ掛かる。不正解・時間切れの減点は変わらない（短くすると時間切れが増えるぶんの見返り）
+//             （0.03 だと 0秒で押して当てずっぽうがわずかに得になるので 0.025）
 // 数値は tools/score_sim.py と tools/rank_sim.py（ランキングを何万回も再現）でシミュレーションして決めた
-const SCORE = { max: 10000, min: 1000, perSec: 1200, k: 0.35, refSec: 5, multMin: 0.5, multMax: 3, floorSec: 0.1, wrongRate: 0.4, moreSec: 1, moreRate: 0.95, unlimitedRate: 0.6 };
+const SCORE = { max: 10000, min: 1000, perSec: 1200, k: 0.35, refSec: 5, multMin: 0.5, multMax: 3, floorSec: 0.1, wrongRate: 0.4, moreSec: 1, moreRate: 0.95, unlimitedRate: 0.6, ansRate: 0.025 };
+// 回答の制限時間（秒）。ソロと部屋づくりの画面で決められる（3〜10秒、ふつうは10秒）
+const ANS = { min: 3, max: 10, def: 10 };
+const clampAns = (v) => Math.round(Math.min(ANS.max, Math.max(ANS.min, +v || ANS.def)));
+const ansMult = (ans) => 1 + SCORE.ansRate * (ANS.max - clampAns(ans));
 const roundTo = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 const speedPoints = (sec) => Math.max(SCORE.min, Math.round(SCORE.max - roundTo(Math.max(0, sec)) * SCORE.perSec));
 const heardMult = (sec) => Math.max(SCORE.multMin, Math.min(SCORE.multMax, 1 + SCORE.k * Math.log2(SCORE.refSec / Math.max(SCORE.floorSec, sec))));
 // limit: 再生時間（0=制限なし） / sec: 押すまでの秒数 / extra: もう少し再生・おかわりで足された秒数
-// more: ソロの「もう少し再生」の回数 / free: 出題者が「続きから」で止めずに流した
-function scoreFor({ ok, limit, sec, extra = 0, more = 0, free = false }) {
+// more: ソロの「もう少し再生」の回数 / free: 出題者が「続きから」で止めずに流した / ans: 回答の制限時間（秒）
+function scoreFor({ ok, limit, sec, extra = 0, more = 0, free = false, ans = ANS.def }) {
   let heard = (limit || 0) + extra;
   if (!limit || free) heard = Math.max(heard, sec);
   // 制限なしは、わかるまで聴けるぶん倍率を控えめに（出題者が「続きから」流したときは回答者のせいではないのでそのまま）
   const base = heardMult(heard) * (limit ? 1 : SCORE.unlimitedRate);
-  const mult = roundTo(base * SCORE.moreRate ** more);
+  const mult = roundTo(base * SCORE.moreRate ** more * ansMult(ans));
   const pts = ok ? Math.round(speedPoints(sec) * mult) : -Math.round(SCORE.wrongRate * SCORE.max * base);
   return { pts, mult, heard: roundTo(heard) };
 }
@@ -296,7 +303,7 @@ function soloMore() {
   const from = now >= s.start - 0.3 && now < s.start + 600 ? now : s.start;
   clearClip();
   solo.more++;
-  const now2 = scoreFor({ ok: true, limit: solo.limit, sec: 0, extra: solo.more * SCORE.moreSec, more: solo.more });
+  const now2 = scoreFor({ ok: true, limit: solo.limit, sec: 0, extra: solo.more * SCORE.moreSec, more: solo.more, ans: solo.ans });
   $("#solo-more").textContent = `＋ もう少し再生する（いまの倍率 ×${now2.mult.toFixed(2)}）`;
   yt.play(s.id, from);
   stage(true, { playing: true, text: "♪" });
@@ -324,7 +331,7 @@ function soloAnswer(idx) {
   stopAnswerTimer($("#solo-timer"));
   const timeUp = idx < 0;
   const ok = idx === solo.answer;
-  const sc = scoreFor({ ok, limit: solo.limit, sec: solo.elapsed, extra: solo.more * SCORE.moreSec, more: solo.more });
+  const sc = scoreFor({ ok, limit: solo.limit, sec: solo.elapsed, extra: solo.more * SCORE.moreSec, more: solo.more, ans: solo.ans });
   const pts = sc.pts, rate = sc.mult;
   solo.score += pts;
   solo.log.push({ title: solo.song.title, ok, t: solo.elapsed, pts });
@@ -376,7 +383,7 @@ function renderRanking(el, list, n) {
   if (!list.length) { el.innerHTML = `<p class="note">まだ記録がありません。${n}問で遊んで最初の1人になろう</p>`; return; }
   const mine = list.findIndex((r) => r.id === rankId);
   const rows = list.slice(0, RANK_TOP).map((r, i) =>
-    `<li class="${r.id === rankId ? "me" : ""}"><b>${esc(r.name)}</b>　${r.score}点 <small>${r.correct ?? "?"}/${n}問・${fmtLimit(r.limit)}</small></li>`);
+    `<li class="${r.id === rankId ? "me" : ""}"><b>${esc(r.name)}</b>　${r.score}点 <small>${r.correct ?? "?"}/${n}問・${fmtLimit(r.limit)}${r.ans ? `・回答${r.ans}秒` : ""}</small></li>`);
   if (mine >= RANK_TOP) rows.push(`<p class="note">あなたは ${mine + 1}位（${list[mine].score}点）</p>`);
   el.innerHTML = rows.join("");
 }
@@ -397,7 +404,7 @@ $("#rank-form").onsubmit = async (e) => {
   try {
     const n2 = await getNet();
     const prev = await n2.get(path);
-    const entry = { name, score: solo.score, correct: solo.log.filter((l) => l.ok).length, limit: solo.limit, at: n2.now() };
+    const entry = { name, score: solo.score, correct: solo.log.filter((l) => l.ok).length, limit: solo.limit, ans: solo.ans, at: n2.now() };
     if (!prev || solo.score > prev.score) await n2.set(path, entry);
     else await n2.update(path, { name });
     $("#rank-form-note").textContent = !prev || solo.score > prev.score ? "✅ 登録しました！" : `✅ 名前を更新しました（前の記録 ${prev.score}点 のほうが高いので、点数はそのまま）`;
@@ -514,16 +521,16 @@ const nameOf = (room, id) => room?.players?.[id]?.name || "だれか";
 // 出題者
 // =====================================================
 const host = {};
-// 回答の制限時間（秒）。ソロと部屋づくりの画面で決められる（3〜10秒、ふつうは10秒）
-const ANS = { min: 3, max: 10, def: 10 };
-const clampAns = (v) => Math.round(Math.min(ANS.max, Math.max(ANS.min, +v || ANS.def)));
 function setupAnswerSec(root) {
   const range = root.querySelector(".ans-range"), input = root.querySelector(".ans-input");
-  const show = (v) => { input.value = v; range.value = String(Math.min(+range.max, Math.max(+range.min, v))); };
+  const hint = root.querySelector(".ans-hint");
+  // 短いほど正解したときの倍率が高いことを、その場で見せる
+  const showHint = (v) => { hint.textContent = `点の倍率 ×${ansMult(v).toFixed(2)}（短いほど高い／10秒で×1.00。時間切れの減点は同じ）`; };
+  const show = (v) => { input.value = v; range.value = String(Math.min(+range.max, Math.max(+range.min, v))); showHint(v); };
   root.sync = () => show(clampAns(store.get("zq-answer", ANS.def)));
   root.sync();
   range.oninput = () => { show(+range.value); store.set("zq-answer", +range.value); };
-  input.oninput = () => { const v = +input.value; if (v >= ANS.min && v <= ANS.max) { range.value = String(Math.min(+range.max, Math.max(+range.min, v))); store.set("zq-answer", Math.round(v)); } };
+  input.oninput = () => { const v = +input.value; if (v >= ANS.min && v <= ANS.max) { range.value = String(Math.min(+range.max, Math.max(+range.min, v))); showHint(v); store.set("zq-answer", Math.round(v)); } };
   input.onchange = () => { const v = clampAns(input.value); show(v); store.set("zq-answer", v); };
 }
 ["#solo-ans", "#host-ans"].forEach((id) => setupAnswerSec($(id)));
@@ -659,7 +666,7 @@ async function judge(pick) {
   // 曲が流れはじめてから押すまでの秒数（押した人の端末の時刻があればそれを使う）
   const sec = Math.max(0, ((q.buzzT || q.buzzedAt) - (q.playAt || q.buzzedAt)) / 1000);
   const ok = pick === q.answer;
-  const sc = scoreFor({ ok, limit: room.limit, sec, extra: q.extra || 0, free: !!q.free });
+  const sc = scoreFor({ ok, limit: room.limit, sec, extra: q.extra || 0, free: !!q.free, ans: roomAns(room) });
   await net.update(host.path, { [`players/${pid}/score`]: cur + sc.pts });
   if (ok) return finishQ({ pid, ok: true, pick, pts: sc.pts, mult: sc.mult, sec: roundTo(sec).toFixed(2) });
   const locked = { ...(q.locked || {}), [pid]: true };
