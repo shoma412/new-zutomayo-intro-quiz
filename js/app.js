@@ -58,13 +58,13 @@ document.querySelectorAll("select.limit").forEach((sel) => {
 //   もう少し再生（ソロ）：聴く長さが1秒増えるうえ、1回ごとにさらに×0.95
 //             → 最初から長い再生時間を選んだときより少しだけ低くなる
 //   不正解・時間切れ：その倍率での最高点の4割を減点（4択の当てずっぽうは平均すると損になる）
-//   回答の制限時間の倍率：10秒で×1.00、1秒短くするごとに+0.025（6秒で×1.10、5秒で×1.13、3秒で×1.18）
+//   回答の制限時間の倍率：10秒で×1.00、1秒短くするごとに+0.02（5秒で×1.10、3秒で×1.14、1秒で×1.18）
 //             正解したときだけ掛かる。不正解・時間切れの減点は変わらない（短くすると時間切れが増えるぶんの見返り）
-//             （0.03 だと 0秒で押して当てずっぽうがわずかに得になるので 0.025）
+//             （最大の×1.18を超えると、0秒で押して当てずっぽうがわずかに得になるので、ここまでにしている）
 // 数値は tools/score_sim.py と tools/rank_sim.py（ランキングを何万回も再現）でシミュレーションして決めた
-const SCORE = { max: 10000, min: 1000, perSec: 1200, k: 0.35, refSec: 5, multMin: 0.5, multMax: 3, floorSec: 0.1, wrongRate: 0.4, moreSec: 1, moreRate: 0.95, unlimitedRate: 0.6, ansRate: 0.025 };
-// 回答の制限時間（秒）。ソロと部屋づくりの画面で決められる（3〜10秒、ふつうは10秒）
-const ANS = { min: 3, max: 10, def: 10 };
+const SCORE = { max: 10000, min: 1000, perSec: 1200, k: 0.35, refSec: 5, multMin: 0.5, multMax: 3, floorSec: 0.1, wrongRate: 0.4, moreSec: 1, moreRate: 0.95, unlimitedRate: 0.6, ansRate: 0.02 };
+// 回答の制限時間（秒）。ソロと部屋づくりの画面で決められる（1〜10秒、ふつうは10秒）
+const ANS = { min: 1, max: 10, def: 10 };
 const clampAns = (v) => Math.round(Math.min(ANS.max, Math.max(ANS.min, +v || ANS.def)));
 const ansMult = (ans) => 1 + SCORE.ansRate * (ANS.max - clampAns(ans));
 const roundTo = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
