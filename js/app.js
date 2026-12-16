@@ -336,7 +336,7 @@ function soloPlayClip() {
 function soloAnswer(idx) {
   if (solo.state !== "answering") return;
   solo.state = "result";
-  stopAnswerTimer($("#solo-timer"));
+  stopAnswerTimer($("#solo-timer"), true); // 答えたら残り時間の表示は消す
   const timeUp = idx < 0;
   const ok = idx === solo.answer;
   const sc = scoreFor({ ok, limit: solo.limit, sec: solo.elapsed, extra: solo.more * SCORE.moreSec, more: solo.more, ans: solo.ans, nch: solo.nch });
@@ -860,6 +860,7 @@ function openPlayer(room) {
   };
 }
 function onPlayerRoom(room) {
+  pl.room = room; // 早押しのときに、サーバーに聞き直さずに使う
   if (!room) { toast("部屋がなくなりました"); return show("home"); }
   if (room.phase === "end") return showFinal(room);
   const q = room.q;
@@ -923,18 +924,21 @@ function renderAnswer(room, ui, stt, path) {
     else ch.innerHTML = "";
   }
 }
-async function buzzIn(path, btn) {
-  const room = await net.get(path);
+// 押せるかどうかは手元に届いている最新の部屋の状態で決める（サーバーに聞き直すと、そのぶん曲が止まるのが遅れる）。
+// 本当に一番乗りかはサーバーの claim で決まるので、ここで多少古くても問題ない
+async function buzzIn(path, btn, room) {
+  const t = net.now(); // 押した瞬間（点数の計算に使う）
   const q = room?.q;
   if (!q || q.status !== "playing" || q.buzzer || q.locked?.[me.id]) return;
   btn.disabled = true;
-  const t = net.now(); // 押した瞬間（点数の計算に使う）
+  // 曲が鳴っているのが自分の端末（出題者が回答者として参加しているとき）なら、通信を待たずにその場で止める
+  if (path === host.path) { clearTimeout(sync.timer); clearClip(); yt?.pause(); }
   const ok = await net.claim(`${path}/q/buzzer`, me.id);
   if (ok) net.update(path + "/q", { buzzT: t });
   else toast("おしい！ 先を越されました");
 }
-const playerBuzz = () => buzzIn(pl.path, $("#pl-buzz"));
-const hostBuzz = () => buzzIn(host.path, $("#hm-buzz"));
+const playerBuzz = () => buzzIn(pl.path, $("#pl-buzz"), pl.room);
+const hostBuzz = () => buzzIn(host.path, $("#hm-buzz"), host.room);
 
 // =====================================================
 // 曲の設定
