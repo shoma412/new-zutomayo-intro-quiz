@@ -59,7 +59,7 @@
         <p class="note lim-hint"></p>
       </div>
     </div>
-    <div class="field">回答の制限時間（早押ししてから4択を選ぶまで）
+    <div class="field">回答の制限時間（早押ししてから選択肢を選ぶまで）
       <div class="anssec" id="solo-ans">
         <div class="limitrow">
           <input type="range" class="ans-range" min="1" max="10" step="1" aria-label="回答の制限時間（スライド）">
@@ -70,6 +70,10 @@
     </div>
     <label class="field">問題数
       <select id="solo-total"><option>5</option><option selected>10</option><option>15</option><option>20</option></select>
+    </label>
+    <label class="field" id="solo-nch-wrap">選択肢の数
+      <select id="solo-nch"><option selected>4</option><option>6</option><option>8</option><option>10</option></select>
+      <p class="note nch-hint"></p>
     </label>
     <button class="big cta" id="solo-start">スタート</button>
   </section>
@@ -119,7 +123,7 @@
   <section class="view" id="host-setup" hidden>
     <h2>部屋を作る</h2>
     <aside class="premium tip"><span class="yt-badge" aria-hidden="true">▶</span><div><b>出題者は YouTube Premium 推奨</b><span>このブラウザで Premium にログインしておくと広告が入らず、テンポよく出題できます（広告が出ても、問題の前の準備中に済ませてから流れます）。</span></div></aside>
-    <p class="note tip">🔈 曲は出題者のこの端末だけで流れます。離れて遊ぶときは Discord などの通話でこの端末の音を流してください（回答者のスマホは早押しと4択だけ）。</p>
+    <p class="note tip">🔈 曲は出題者のこの端末だけで流れます。離れて遊ぶときは Discord などの通話でこの端末の音を流してください（回答者のスマホは早押しと選択肢だけ）。</p>
     <div class="field">再生時間
       <div class="limitctl" id="host-limit">
         <div class="limitrow">
@@ -130,7 +134,7 @@
         <p class="note lim-hint"></p>
       </div>
     </div>
-    <div class="field">回答の制限時間（早押ししてから4択を選ぶまで）
+    <div class="field">回答の制限時間（早押ししてから選択肢を選ぶまで）
       <div class="anssec" id="host-ans">
         <div class="limitrow">
           <input type="range" class="ans-range" min="1" max="10" step="1" aria-label="回答の制限時間（スライド）">
@@ -141,6 +145,10 @@
     </div>
     <label class="field">問題数
       <select id="host-total"><option>5</option><option selected>10</option><option>15</option><option>20</option></select>
+    </label>
+    <label class="field" id="host-nch-wrap">選択肢の数
+      <select id="host-nch"><option selected>4</option><option>6</option><option>8</option><option>10</option></select>
+      <p class="note nch-hint"></p>
     </label>
     <fieldset>
       <legend>みんなで遊ぶ（ソロモードのみんな版）</legend>

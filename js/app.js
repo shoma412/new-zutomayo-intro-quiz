@@ -50,7 +50,7 @@ document.querySelectorAll("select.limit").forEach((sel) => {
   sel.onchange = () => store.set("zq-limit", +sel.value);
 });
 // ---------- 点数（ソロもマルチも共通） ----------
-// 点数 = 速さの点 × 聴いた長さの倍率 × 回答の制限時間の倍率
+// 点数 = 速さの点 × 聴いた長さの倍率 × 回答の制限時間の倍率 × 選択肢の数の倍率
 //   速さの点：音が鳴りはじめてから押すまでの秒数（0.01秒単位）。10000点から0.01秒ごとに12点減る（1秒で8800点、3秒で6400点、最低1000点）
 //   倍率　　：聴いた音の長さ（再生時間＋もう少し再生・おかわりの分）が短いほど高い。
 //             5秒で×1.00、1秒で×1.81、0.3秒で×2.42、0.1秒以下で×2.98（最大×3、最小×0.5）
@@ -58,26 +58,33 @@ document.querySelectorAll("select.limit").forEach((sel) => {
 //   もう少し再生（ソロ）：聴く長さが1秒増えるうえ、1回ごとにさらに×0.95
 //             → 最初から長い再生時間を選んだときより少しだけ低くなる
 //   不正解・時間切れ：その倍率での最高点の4割を減点（4択の当てずっぽうは平均すると損になる）
+//   選択肢の数の倍率：4択で×1.00、2つ増やすごとに+0.06（6択×1.06、8択×1.12、10択×1.18）。正解したときだけ掛かる
+//             （選択肢が多いほど当てずっぽうは当たりにくくなるので、減点はそのままでも損のまま）
 //   回答の制限時間の倍率：10秒で×1.00、1秒短くするごとに+0.02（5秒で×1.10、3秒で×1.14、1秒で×1.18）
 //             正解したときだけ掛かる。不正解・時間切れの減点は変わらない（短くすると時間切れが増えるぶんの見返り）
 //             （最大の×1.18を超えると、0秒で押して当てずっぽうがわずかに得になるので、ここまでにしている）
 // 数値は tools/score_sim.py と tools/rank_sim.py（ランキングを何万回も再現）でシミュレーションして決めた
-const SCORE = { max: 10000, min: 1000, perSec: 1200, k: 0.35, refSec: 5, multMin: 0.5, multMax: 3, floorSec: 0.1, wrongRate: 0.4, moreSec: 1, moreRate: 0.95, unlimitedRate: 0.6, ansRate: 0.02 };
+const SCORE = { max: 10000, min: 1000, perSec: 1200, k: 0.35, refSec: 5, multMin: 0.5, multMax: 3, floorSec: 0.1, wrongRate: 0.4, moreSec: 1, moreRate: 0.95, unlimitedRate: 0.6, ansRate: 0.02, nchRate: 0.03 };
 // 回答の制限時間（秒）。ソロと部屋づくりの画面で決められる（1〜10秒、ふつうは10秒）
 const ANS = { min: 1, max: 10, def: 10 };
 const clampAns = (v) => Math.round(Math.min(ANS.max, Math.max(ANS.min, +v || ANS.def)));
 const ansMult = (ans) => 1 + SCORE.ansRate * (ANS.max - clampAns(ans));
+// 選択肢の数（4〜10）。ソロと部屋づくりの画面で決める（ふつうは4択）
+const NCH = { min: 4, max: 10, def: 4 };
+const clampNch = (v) => Math.round(Math.min(NCH.max, Math.max(NCH.min, +v || NCH.def)));
+const nchMult = (n) => 1 + SCORE.nchRate * (clampNch(n) - NCH.min);
 const roundTo = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 const speedPoints = (sec) => Math.max(SCORE.min, Math.round(SCORE.max - roundTo(Math.max(0, sec)) * SCORE.perSec));
 const heardMult = (sec) => Math.max(SCORE.multMin, Math.min(SCORE.multMax, 1 + SCORE.k * Math.log2(SCORE.refSec / Math.max(SCORE.floorSec, sec))));
 // limit: 再生時間（0=制限なし） / sec: 押すまでの秒数 / extra: もう少し再生・おかわりで足された秒数
 // more: ソロの「もう少し再生」の回数 / free: 出題者が「続きから」で止めずに流した / ans: 回答の制限時間（秒）
-function scoreFor({ ok, limit, sec, extra = 0, more = 0, free = false, ans = ANS.def }) {
+// nch: 選択肢の数
+function scoreFor({ ok, limit, sec, extra = 0, more = 0, free = false, ans = ANS.def, nch = NCH.def }) {
   let heard = (limit || 0) + extra;
   if (!limit || free) heard = Math.max(heard, sec);
   // 制限なしは、わかるまで聴けるぶん倍率を控えめに（出題者が「続きから」流したときは回答者のせいではないのでそのまま）
   const base = heardMult(heard) * (limit ? 1 : SCORE.unlimitedRate);
-  const mult = roundTo(base * SCORE.moreRate ** more * ansMult(ans));
+  const mult = roundTo(base * SCORE.moreRate ** more * ansMult(ans) * nchMult(nch));
   const pts = ok ? Math.round(speedPoints(sec) * mult) : -Math.round(SCORE.wrongRate * SCORE.max * base);
   return { pts, mult, heard: roundTo(heard) };
 }
@@ -181,8 +188,8 @@ function buildSongs() {
 let songs = buildSongs();
 const saveSongs = () => store.set("zq-songs", songs);
 const activeSongs = () => songs.filter((s) => !s.off);
-function choicesFor(song) {
-  const others = shuffle(activeSongs().filter((s) => s.id !== song.id)).slice(0, 3).map((s) => s.title);
+function choicesFor(song, n = NCH.def) {
+  const others = shuffle(activeSongs().filter((s) => s.id !== song.id)).slice(0, clampNch(n) - 1).map((s) => s.title);
   const choices = shuffle([song.title, ...others]);
   return { choices, answer: choices.indexOf(song.title) };
 }
@@ -228,6 +235,7 @@ function startSolo() {
   solo.limit = readLimit("#solo-limit");
   show("solo");
   solo.ans = readAnswerSec("#solo-ans");
+  solo.nch = clampNch($("#solo-nch").value);
   solo.total = +$("#solo-total").value; // ランキングの区分（再生できない曲を飛ばして問題数が減っても、選んだ数で記録）
   solo.qs = shuffle(activeSongs()).slice(0, solo.total);
   solo.i = -1; solo.score = 0; solo.log = [];
@@ -246,7 +254,7 @@ async function nextSolo() {
   solo.i++;
   if (solo.i >= solo.qs.length) return endSolo();
   const s = solo.qs[solo.i];
-  Object.assign(solo, choicesFor(s), { song: s, state: "prep", elapsed: 0, t0: null, more: 0 });
+  Object.assign(solo, choicesFor(s, solo.nch), { song: s, state: "prep", elapsed: 0, t0: null, more: 0 });
   $("#solo-count").textContent = `第${solo.i + 1}問 / ${solo.qs.length}`;
   $("#solo-score").textContent = `${solo.score} 点`;
   $("#solo-choices").innerHTML = "";
@@ -303,7 +311,7 @@ function soloMore() {
   const from = now >= s.start - 0.3 && now < s.start + 600 ? now : s.start;
   clearClip();
   solo.more++;
-  const now2 = scoreFor({ ok: true, limit: solo.limit, sec: 0, extra: solo.more * SCORE.moreSec, more: solo.more, ans: solo.ans });
+  const now2 = scoreFor({ ok: true, limit: solo.limit, sec: 0, extra: solo.more * SCORE.moreSec, more: solo.more, ans: solo.ans, nch: solo.nch });
   $("#solo-more").textContent = `＋ もう少し再生する（いまの倍率 ×${now2.mult.toFixed(2)}）`;
   yt.play(s.id, from);
   stage(true, { playing: true, text: "♪" });
@@ -331,7 +339,7 @@ function soloAnswer(idx) {
   stopAnswerTimer($("#solo-timer"));
   const timeUp = idx < 0;
   const ok = idx === solo.answer;
-  const sc = scoreFor({ ok, limit: solo.limit, sec: solo.elapsed, extra: solo.more * SCORE.moreSec, more: solo.more, ans: solo.ans });
+  const sc = scoreFor({ ok, limit: solo.limit, sec: solo.elapsed, extra: solo.more * SCORE.moreSec, more: solo.more, ans: solo.ans, nch: solo.nch });
   const pts = sc.pts, rate = sc.mult;
   solo.score += pts;
   solo.log.push({ title: solo.song.title, ok, t: solo.elapsed, pts });
@@ -383,7 +391,7 @@ function renderRanking(el, list, n) {
   if (!list.length) { el.innerHTML = `<p class="note">まだ記録がありません。${n}問で遊んで最初の1人になろう</p>`; return; }
   const mine = list.findIndex((r) => r.id === rankId);
   const rows = list.slice(0, RANK_TOP).map((r, i) =>
-    `<li class="${r.id === rankId ? "me" : ""}"><b>${esc(r.name)}</b>　${r.score}点 <small>${r.correct ?? "?"}/${n}問・${fmtLimit(r.limit)}${r.ans ? `・回答${r.ans}秒` : ""}</small></li>`);
+    `<li class="${r.id === rankId ? "me" : ""}"><b>${esc(r.name)}</b>　${r.score}点 <small>${r.correct ?? "?"}/${n}問・${fmtLimit(r.limit)}${r.ans ? `・回答${r.ans}秒` : ""}${r.nch ? `・${r.nch}択` : ""}</small></li>`);
   if (mine >= RANK_TOP) rows.push(`<p class="note">あなたは ${mine + 1}位（${list[mine].score}点）</p>`);
   el.innerHTML = rows.join("");
 }
@@ -404,7 +412,7 @@ $("#rank-form").onsubmit = async (e) => {
   try {
     const n2 = await getNet();
     const prev = await n2.get(path);
-    const entry = { name, score: solo.score, correct: solo.log.filter((l) => l.ok).length, limit: solo.limit, ans: solo.ans, at: n2.now() };
+    const entry = { name, score: solo.score, correct: solo.log.filter((l) => l.ok).length, limit: solo.limit, ans: solo.ans, nch: solo.nch, at: n2.now() };
     if (!prev || solo.score > prev.score) await n2.set(path, entry);
     else await n2.update(path, { name });
     $("#rank-form-note").textContent = !prev || solo.score > prev.score ? "✅ 登録しました！" : `✅ 名前を更新しました（前の記録 ${prev.score}点 のほうが高いので、点数はそのまま）`;
@@ -425,7 +433,7 @@ function openRanking() {
 $("#btn-rank").onclick = openRanking;
 
 // ---------- 回答のカウントダウン（全モード共通） ----------
-// 早押ししてから4択を選ぶまでの残り時間。数字と減っていくバーで見せる。0になったら時間切れ（不正解あつかい）
+// 早押ししてから選択肢を選ぶまでの残り時間。数字と減っていくバーで見せる。0になったら時間切れ（不正解あつかい）
 // end: 締め切りの時刻 / now: その時刻を計る関数（ソロは performance.now、マルチはサーバー時刻）
 // sec: 制限時間（秒。バーの長さの基準）
 function startAnswerTimer(el, end, now, sec, onEnd) {
@@ -449,6 +457,7 @@ function stopAnswerTimer(el, clear = false) {
 
 function renderChoices(el, choices, onPick) {
   el.innerHTML = "";
+  el.classList.toggle("many", choices.length > 4); // 選択肢が多いときは2列で小さめに
   choices.forEach((c, i) => {
     const b = document.createElement("button");
     b.textContent = c;
@@ -571,10 +580,11 @@ async function createRoom() {
     host.join = $("#host-join").checked;
     host.auto = $("#host-auto").checked;
     host.qs = shuffle(activeSongs()).slice(0, +$("#host-total").value);
+    host.nch = clampNch($("#host-nch").value);
     host.i = -1;
     host.token = 0;
     host.autoKey = null;
-    const room = { createdAt: net.now(), audio: host.audio, limit: host.limit, answerSec: readAnswerSec("#host-ans"), total: host.qs.length, phase: "lobby" };
+    const room = { createdAt: net.now(), audio: host.audio, limit: host.limit, answerSec: readAnswerSec("#host-ans"), nch: host.nch, total: host.qs.length, phase: "lobby" };
     if (host.join) {
       // 出題者も回答者の1人として参加する
       me.name = $("#host-name").value.trim() || "出題者";
@@ -666,7 +676,7 @@ async function judge(pick) {
   // 曲が流れはじめてから押すまでの秒数（押した人の端末の時刻があればそれを使う）
   const sec = Math.max(0, ((q.buzzT || q.buzzedAt) - (q.playAt || q.buzzedAt)) / 1000);
   const ok = pick === q.answer;
-  const sc = scoreFor({ ok, limit: room.limit, sec, extra: q.extra || 0, free: !!q.free, ans: roomAns(room) });
+  const sc = scoreFor({ ok, limit: room.limit, sec, extra: q.extra || 0, free: !!q.free, ans: roomAns(room), nch: room.nch || NCH.def });
   await net.update(host.path, { [`players/${pid}/score`]: cur + sc.pts });
   if (ok) return finishQ({ pid, ok: true, pick, pts: sc.pts, mult: sc.mult, sec: roundTo(sec).toFixed(2) });
   const locked = { ...(q.locked || {}), [pid]: true };
@@ -697,7 +707,7 @@ function hostNext() {
   host.i++;
   if (host.i >= host.qs.length) return hostFinish();
   const s = host.qs[host.i];
-  const { choices, answer } = choicesFor(s);
+  const { choices, answer } = choicesFor(s, host.nch);
   clearTimeout(host.prepTimer);
   // まず全員の端末で準備（広告などを済ませる）→ そろったら hostStartQ で一斉に流す
   net.update(host.path, {
@@ -868,7 +878,7 @@ function onPlayerRoom(room) {
 }
 const PL_UI = { st: "#pl-status", buzz: "#pl-buzz", timer: "#pl-timer", ch: "#pl-choices" };
 const HM_UI = { st: "#hm-status", buzz: "#hm-buzz", timer: "#hm-timer", ch: "#hm-choices" };
-// 早押しボタン・4択・制限時間の表示（回答者と、参加している出題者で共通）
+// 早押しボタン・選択肢・制限時間の表示（回答者と、参加している出題者で共通）
 function renderAnswer(room, ui, stt, path) {
   const q = room.q;
   const st = $(ui.st), buzz = $(ui.buzz), ch = $(ui.ch), timer = $(ui.timer);
@@ -1438,13 +1448,13 @@ document.querySelector(".devnudge").onclick = (e) => {
   if (b) devNudge(+b.dataset.d);
 };
 $("#go-home").onclick = () => show("home");
-$("#btn-solo").onclick = () => { $("#solo-limit").sync(); $("#solo-ans").sync(); show("solo-setup"); };
+$("#btn-solo").onclick = () => { $("#solo-limit").sync(); $("#solo-ans").sync(); syncNch(); show("solo-setup"); };
 $("#solo-start").onclick = startSolo;
 $("#solo-buzz").onclick = soloBuzz;
 $("#solo-replay").onclick = () => { if (solo.state === "playing") soloPlayClip(); };
 $("#solo-more").onclick = soloMore;
 $("#solo-again").onclick = startSolo;
-$("#btn-host").onclick = () => { $("#host-limit").sync(); $("#host-ans").sync(); show("host-setup"); };
+$("#btn-host").onclick = () => { $("#host-limit").sync(); $("#host-ans").sync(); syncNch(); show("host-setup"); };
 $("#host-create").onclick = createRoom;
 $("#host-next").onclick = hostNext;
 $("#host-replay").onclick = hostReplay;
@@ -1488,11 +1498,12 @@ const tallCheck = () => {
 new ResizeObserver(tallCheck).observe(document.querySelector("main"));
 addEventListener("resize", tallCheck);
 
-// 4択は数字キー 1〜4 でも選べる（PC）
+// 選択肢は数字キーでも選べる（PC）。1〜9、10番目は 0
 document.addEventListener("keydown", (e) => {
   if (e.target.matches("input, select, textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
-  const n = /^(?:Digit|Numpad)([1-4])$/.exec(e.code)?.[1];
-  if (!n) return;
+  const d = /^(?:Digit|Numpad)([0-9])$/.exec(e.code)?.[1];
+  if (!d) return;
+  const n = d === "0" ? 10 : +d;
   const view = [...document.querySelectorAll(".view")].find((v) => !v.hidden);
   const btn = view?.querySelectorAll(".choices button")[n - 1];
   if (btn && !btn.disabled && btn.offsetParent) { e.preventDefault(); btn.click(); }
@@ -1515,6 +1526,20 @@ function segmentize(sel, unit = "") {
 }
 segmentize($("#solo-total"), "問");
 segmentize($("#host-total"), "問");
+// 選択肢の数：ソロと部屋づくりで同じ値を使う（zq-nch に保存）。多いほど正解したときの倍率が少し上がる
+function syncNch() {
+  const n = String(clampNch(store.get("zq-nch", NCH.def)));
+  ["#solo-nch", "#host-nch"].forEach((id) => {
+    const sel = $(id);
+    if (sel.value !== n) { sel.value = n; sel.dispatchEvent(new Event("change")); }
+    sel.closest(".field").querySelector(".nch-hint").textContent = `点の倍率 ×${nchMult(n).toFixed(2)}（多いほど高い／4択で×1.00）`;
+  });
+}
+["#solo-nch", "#host-nch"].forEach((id) => {
+  segmentize($(id), "択");
+  $(id).addEventListener("change", () => { const v = clampNch($(id).value); if (v !== clampNch(store.get("zq-nch", NCH.def))) { store.set("zq-nch", v); syncNch(); } });
+});
+syncNch();
 
 // ?room=ABCD で開いたら参加画面へ
 const qRoom = new URLSearchParams(location.search).get("room");
