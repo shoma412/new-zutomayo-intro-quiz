@@ -21,10 +21,14 @@ function toast(msg, ms = 2200) {
 
 // ---------- 画面切り替え ----------
 let leaveView = () => {};
-function show(name) {
-  leaveView(); leaveView = () => {};
+// 画面の見た目だけ切り替える（今の画面の後片付け leaveView はしない。部屋の結果発表で、部屋の見張りを続けるのに使う）
+function swapView(name) {
   document.querySelectorAll(".view").forEach((v) => (v.hidden = v.id !== name));
   $("#go-home").hidden = name === "home";
+}
+function show(name) {
+  leaveView(); leaveView = () => {};
+  swapView(name);
   if (name === "home") applyTheme(ARTIST); // 別のアーティストの部屋に入ったあと、元の見た目に戻す
   window.scrollTo(0, 0);
 }
@@ -485,6 +489,7 @@ function markChoices(el, picked, answer) {
 // =====================================================
 // 部屋の状態 rooms/{code}:
 //   audio: "host" | "all"     total: 問題数     phase: "lobby" | "q" | "end"
+//   round: 何回目の対戦か（「同じメンバーでもう一度」で増える。無ければ1回目）
 //   players/{pid}: { name, score, on }
 //   q: { n, id, start, title, choices, answer, status, buzzer, buzzedAt, pick, locked, result,
 //        pb: { token, state: "play"|"pause", from, at, until, reveal } }
@@ -524,9 +529,13 @@ function renderPlayers(el, room, { meId } = {}) {
       }).join("")
     : `<li><span class="note">まだ誰もいません</span></li>`;
 }
-function showFinal(room) {
-  show("final");
+// 結果発表。部屋の見張りは続けるので、出題者が「もう一度」を押すとそのまま次の対戦に戻れる
+// role: "host"（出題者）| "player"（回答者）
+function showFinal(room, role) {
+  if ($("#final").hidden) { swapView("final"); window.scrollTo(0, 0); }
   stage(false);
+  $("#final-again").hidden = role !== "host";
+  $("#final-wait").hidden = role !== "player";
   const ps = Object.values(room.players || {}).sort((a, b) => (b.score || 0) - (a.score || 0));
   $("#final-list").innerHTML = ps.map((p) => `<li>${esc(p.name)}　<b>${p.score || 0}</b> 点</li>`).join("") || "<li>参加者なし</li>";
 }
@@ -772,9 +781,32 @@ function hostFinish() {
   yt.stop();
   net.update(host.path, { phase: "end" });
 }
+// 同じメンバーでもう一度：同じ部屋・同じ設定のまま、点数を0に戻して待機に戻す。
+// 曲は前の回に出なかったものを先に選ぶ（足りなければ前の回の曲も使う）
+async function hostAgain() {
+  const room = host.room;
+  if (!room || room.phase !== "end") return;
+  const btn = $("#final-again"); btn.disabled = true;
+  try {
+    const prev = new Set(host.qs.map((s) => s.id));
+    const songs = activeSongs();
+    host.qs = [...shuffle(songs.filter((s) => !prev.has(s.id))), ...shuffle(songs.filter((s) => prev.has(s.id)))].slice(0, host.qs.length);
+    // 問題番号ごとに覚えていたことを忘れる（次の回も第1問から数え直すので）
+    host.i = -1;
+    host.autoKey = host.prepN = host.readyN = host.startedN = host.judged = null;
+    clearTimeout(host.answerTimer); clearTimeout(host.autoTimer); clearTimeout(host.prepTimer); clearInterval(host.countdown);
+    const upd = { phase: "lobby", q: null, total: host.qs.length, round: (room.round || 1) + 1 };
+    for (const id of Object.keys(room.players || {})) { upd[`players/${id}/score`] = 0; upd[`players/${id}/ready`] = null; }
+    await net.update(host.path, upd);
+  } catch (e) {
+    console.error(e);
+    toast("もう一度を始められませんでした。通信状況を確認してください", 4000);
+  } finally { btn.disabled = false; }
+}
 function renderHost(room) {
   const q = room.q;
-  if (room.phase === "end") return showFinal(room);
+  if (room.phase === "end") return showFinal(room, "host");
+  if ($("#host").hidden) { swapView("host"); window.scrollTo(0, 0); } // 結果発表から「もう一度」で戻ってきた
   const st = $("#host-status");
   const next = $("#host-next");
   const last = host.i + 1 >= host.qs.length;
@@ -858,6 +890,7 @@ function openPlayer(room) {
   show("player");
   pl.audio = room.audio;
   pl.lastPicked = null;
+  pl.round = room.round || 1;
   $("#pl-me").textContent = me.name;
   $("#pl-sound").hidden = pl.audio !== "all";
   sync.token = null;
@@ -870,7 +903,10 @@ function openPlayer(room) {
 function onPlayerRoom(room) {
   pl.room = room; // 早押しのときに、サーバーに聞き直さずに使う
   if (!room) { toast("部屋がなくなりました"); return show("home"); }
-  if (room.phase === "end") return showFinal(room);
+  if (room.phase === "end") return showFinal(room, "player");
+  // 出題者が「もう一度」を押した：結果発表から自分の画面に戻り、問題番号ごとに覚えていたことを忘れる
+  if ((room.round || 1) !== pl.round) { pl.round = room.round || 1; pl.prepN = null; }
+  if ($("#player").hidden) { swapView("player"); window.scrollTo(0, 0); }
   const q = room.q;
   // 全員の端末で鳴らすときは、問題の前に自分の端末で準備して「準備OK」を知らせる
   if (room.audio === "all" && q?.status === "prep" && pl.prepN !== q.n) {
@@ -1498,6 +1534,7 @@ $("#solo-more").onclick = soloMore;
 $("#solo-again").onclick = startSolo;
 $("#btn-host").onclick = () => { $("#host-limit").sync(); $("#host-ans").sync(); syncNch(); show("host-setup"); };
 $("#host-create").onclick = createRoom;
+$("#final-again").onclick = hostAgain;
 $("#host-next").onclick = hostNext;
 $("#host-replay").onclick = hostReplay;
 $("#host-pause").onclick = hostPause;

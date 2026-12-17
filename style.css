@@ -835,5 +835,8 @@ body.theme-mga .panel { background: #f3faf0; }
 body.theme-mga .panel .actions button.rec, body.theme-mga .devmain .big.rec { background: #fde5eb; }
 body.theme-mga .songs .row:hover { background: rgba(0, 0, 0, .03); }
 body.theme-mga .rankform { background: rgba(255, 255, 255, .5); }
+/* 部屋の結果発表：同じメンバーでもう一度 */
+#final-again { margin-top: 18px; }
+#final-wait { margin: 16px 2px 0; }
 /* 開発者モード：まとめて自動で探すボタンの説明 */
 #dev-find-all small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
