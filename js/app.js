@@ -1379,6 +1379,35 @@ async function devFind() {
   if (t == null) return toast("この先で音が見つかりませんでした");
   s.start = r2(t - PREROLL); devChanged(); devPlay();
 }
+// 未確認（OK していない）曲をまとめて自動検出して、開始位置を入れる。
+// OK の印は付けないので、あとで1曲ずつ聴いて確かめて OK する
+async function devFindAll() {
+  if (det.running) return;
+  const list = BASE.filter((s) => !s.ok && !s.disabled);
+  if (!list.length) return toast("未確認の曲はありません");
+  devStopListen();
+  if (!(await ensureCapture())) return;
+  det.running = true; det.cancel = false;
+  const btn = $("#dev-find-all");
+  btn.firstChild.textContent = "■ 中止する";
+  const miss = [];
+  let found = 0, k = 0;
+  for (; k < list.length && !det.cancel; k++) {
+    const s = list[k];
+    dev.i = BASE.indexOf(s); renderDev(false);
+    $("#dev-now").textContent = `🔍 ${k + 1} / ${list.length} 曲目を探しています…`;
+    const t = await detectOnset(s, 0);
+    if (det.cancel) break;
+    if (t == null) miss.push(s.title);
+    else { s.start = r2(t - PREROLL); found++; renderDev(false); }
+    if (found && found % 5 === 0) devSave(); // 途中で止まっても、それまでの分は残す
+  }
+  yt.pause();
+  devSave();
+  det.running = false;
+  btn.firstChild.textContent = "🔍 未確認の曲をまとめて自動で探す";
+  $("#dev-now").textContent = `${det.cancel ? "中止しました。" : "完了："}${found}曲 見つかりました${miss.length ? `、${miss.length}曲 見つからず（${miss.join("・")}）` : ""}`;
+}
 function devGo(i) {
   dev.i = Math.max(0, Math.min(BASE.length - 1, i));
   renderDev(true);
@@ -1451,6 +1480,7 @@ function devKeys(e) {
 $("#dev-play").onclick = devPlay;
 $("#dev-listen").onclick = devListen;
 $("#dev-find").onclick = devFind;
+$("#dev-find-all").onclick = () => (det.running ? (det.cancel = true) : devFindAll());
 $("#dev-ok").onclick = devOk;
 $("#dev-prev").onclick = () => devGo(dev.i - 1);
 $("#dev-jump").onchange = (e) => devGo(+e.target.value);

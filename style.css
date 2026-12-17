@@ -778,3 +778,5 @@ body.theme-mga .seg button[aria-checked="true"] { color: #16260a; box-shadow: 0 
 body.theme-mga .buzz:not(.next) { background: linear-gradient(180deg, #e0ffab, var(--accent) 60%, #86c92e); color: #16260a; box-shadow: 0 8px 0 #4f7a12, 0 0 40px rgba(184, 241, 90, .35); }
 body.theme-mga .artists a.on { color: #16260a; }
 body.theme-mga .buzz:active:not(:disabled) { box-shadow: 0 2px 0 #4f7a12; }
+/* 開発者モード：まとめて自動で探すボタンの説明 */
+#dev-find-all small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
