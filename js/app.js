@@ -1,6 +1,11 @@
-import SONGS from "./songs.js";
 import { connect, isOnline } from "./net.js";
 import { createPlayer } from "./yt.js";
+import { ARTISTS, pickArtist, applyTheme, artistUrl } from "./artists.js";
+
+// どのアーティストのクイズか（?a=ID。js/artists.js）。曲のリストはアーティストごとのファイルから読む
+const ARTIST = pickArtist();
+applyTheme(ARTIST);
+const SONGS = (await import(ARTIST.songs)).default;
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -20,6 +25,7 @@ function show(name) {
   leaveView(); leaveView = () => {};
   document.querySelectorAll(".view").forEach((v) => (v.hidden = v.id !== name));
   $("#go-home").hidden = name === "home";
+  if (name === "home") applyTheme(ARTIST); // 別のアーティストの部屋に入ったあと、元の見た目に戻す
   window.scrollTo(0, 0);
 }
 function stage(visible, { reveal = false, playing = false, text = "？？？" } = {}) {
@@ -35,7 +41,7 @@ let yt = null;
 const ytReady = createPlayer("yt").then((p) => (yt = p));
 let onYtError = () => {};
 // 開発者ツールから確認するため
-window.zq = { get yt() { return yt; }, get solo() { return solo; }, get det() { return det; }, get songs() { return songs; }, detectOnset: (...a) => detectOnset(...a) };
+window.zq = { artist: ARTIST, get yt() { return yt; }, get solo() { return solo; }, get det() { return det; }, get songs() { return songs; }, detectOnset: (...a) => detectOnset(...a) };
 ytReady.then((p) => p.onError((code) => onYtError(code)));
 
 // ---------- 再生時間（○秒で止める） ----------
@@ -168,7 +174,7 @@ function stopAt(startSec, endSec, onEnd, onStart) {
 const clearClip = () => { clearInterval(clipTimer); clearTimeout(clipTimeout); clipTimeout = 0; };
 
 // ---------- 曲リスト（設定はこのブラウザに保存） ----------
-// 本来の設定は js/songs.js（開発者モードで書き換わる）。
+// 本来の設定は js/songs-{アーティスト}.js（開発者モードで書き換わる）。
 // ブラウザに保存されるのは、そのブラウザの「曲の設定」で手で変えた分だけ（上書き）。
 let BASE = SONGS.map((s) => ({ ...s }));
 function buildSongs() {
@@ -205,7 +211,7 @@ sessionStorage.setItem("zq-pid", me.id);
 
 // ---------- みんなの曲の設定（Firebase の songs/{動画ID}） ----------
 // 開発者モードで決めた開始位置・出す/出さないは Firebase に保存され、開いている全員にすぐ反映される。
-// Firebase に無い曲は js/songs.js の値のまま。
+// Firebase に無い曲は js/songs-{アーティスト}.js の値のまま。
 const SONG_KEYS = ["start", "ok", "disabled"];
 function applyShared(shared) {
   if (!shared) return;
@@ -228,7 +234,7 @@ if (!isOnline()) {
 // =====================================================
 
 const solo = {};
-const soloBest = () => store.get("zq-best4", 0); // 点数のつけ方を変えたので、前の自己ベストとは別に記録
+const soloBest = () => store.get(`zq-best4${ARTIST.key}`, 0); // 点数のつけ方を変えたので、前の自己ベストとは別に記録
 
 function startSolo() {
   if (activeSongs().length < 4) return toast("曲が4曲以上必要です");
@@ -357,7 +363,7 @@ function soloAnswer(idx) {
 }
 function endSolo() {
   const best = soloBest();
-  if (solo.score > best) store.set("zq-best4", solo.score);
+  if (solo.score > best) store.set(`zq-best4${ARTIST.key}`, solo.score);
   show("solo-end");
   const correct = solo.log.filter((l) => l.ok).length;
   $("#solo-result").innerHTML = `${solo.score}<small style="font-size:16px"> 点</small>`;
@@ -383,7 +389,7 @@ const rankId = store.get("zq-rid", "") || (() => { const id = Math.random().toSt
 const fmtLimit = (v) => (v ? `${v}秒` : "制限なし");
 async function loadRanking(n) {
   const n2 = await getNet();
-  const all = (await n2.get(`ranking/q${n}`)) || {};
+  const all = (await n2.get(`ranking/${ARTIST.key}q${n}`)) || {};
   return Object.entries(all).map(([id, r]) => ({ id, ...r })).filter((r) => typeof r.score === "number")
     .sort((a, b) => b.score - a.score || (a.at || 0) - (b.at || 0));
 }
@@ -407,7 +413,7 @@ $("#rank-form").onsubmit = async (e) => {
   const name = $("#rank-name").value.trim().slice(0, 12);
   if (!name) { $("#rank-name").focus(); return toast("ニックネームを入れてください"); }
   store.set("zq-name", name); me.name = name;
-  const n = solo.total, path = `ranking/q${n}/${rankId}`;
+  const n = solo.total, path = `ranking/${ARTIST.key}q${n}/${rankId}`;
   const btn = $("#rank-save"); btn.disabled = true;
   try {
     const n2 = await getNet();
@@ -568,7 +574,7 @@ async function createRoom() {
   try {
     await getNet();
     await ytReady;
-    yt.unlock(); // このタップの中で一度鳴らしておく（スマホ対策）
+    yt.unlock(SONGS[0]?.id); // このタップの中で一度鳴らしておく（スマホ対策）
     const A = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     let code;
     do code = Array.from({ length: 4 }, () => A[Math.floor(Math.random() * A.length)]).join("");
@@ -584,7 +590,7 @@ async function createRoom() {
     host.i = -1;
     host.token = 0;
     host.autoKey = null;
-    const room = { createdAt: net.now(), audio: host.audio, limit: host.limit, answerSec: readAnswerSec("#host-ans"), nch: host.nch, total: host.qs.length, phase: "lobby" };
+    const room = { createdAt: net.now(), artist: ARTIST.id, audio: host.audio, limit: host.limit, answerSec: readAnswerSec("#host-ans"), nch: host.nch, total: host.qs.length, phase: "lobby" };
     if (host.join) {
       // 出題者も回答者の1人として参加する
       me.name = $("#host-name").value.trim() || "出題者";
@@ -601,7 +607,7 @@ async function createRoom() {
 }
 function openHost() {
   show("host");
-  const url = `${location.origin}${location.pathname}?room=${host.code}`;
+  const url = artistUrl(ARTIST, { room: host.code });
   $("#host-code").textContent = host.code;
   if (window.qrcode) {
     const qr = qrcode(0, "M"); qr.addData(url); qr.make();
@@ -832,9 +838,11 @@ async function joinRoom() {
   try {
     await getNet();
     await ytReady;
-    yt.unlock();
+    yt.unlock(SONGS[0]?.id);
     const room = await net.get(`rooms/${code}`);
     if (!room) { err.textContent = "その部屋は見つかりません"; return; }
+    // 部屋のアーティストの見た目にする（回答者の端末では曲を流さないので、見た目だけでよい）
+    applyTheme(ARTISTS[room.artist] || ARTISTS.zutomayo);
     me.name = name; store.set("zq-name", name);
     pl.path = `rooms/${code}`;
     const prev = room.players?.[me.id];
@@ -1252,13 +1260,13 @@ function exportSongs() {
   const body = songs.map((s) => `  { title: ${JSON.stringify(s.title)}, id: ${JSON.stringify(s.id)}, start: ${fmt(s.start)}${s.ok || s.mark ? ", ok: true" : ""}${s.off ? ", disabled: true" : ""} },`).join("\n");
   const text = `export default [\n${body}\n];\n`;
   navigator.clipboard?.writeText(text).then(
-    () => toast("コピーしました。js/songs.js の中身と置き換えてください", 3500),
+    () => toast(`コピーしました。js/${ARTIST.songs.slice(2)} の中身と置き換えてください`, 3500),
     () => prompt("コピーしてください", text),
   );
 }
 
 // =====================================================
-// 開発者モード（手元専用：開始位置を決めて js/songs.js に直接保存する）
+// 開発者モード（手元専用：開始位置を決めて js/songs-{アーティスト}.js に直接保存する）
 // =====================================================
 const dev = { i: 0, api: false, saveTimer: 0, listening: false };
 // 開くにはパスワードが必要（ページのソースにはハッシュ値だけ置く）
@@ -1394,22 +1402,22 @@ function devSave() {
     try {
       const n = await getNet();
       const shared = Object.fromEntries(BASE.map((s) => [s.id, { start: s.start, ok: !!s.ok, disabled: !!s.disabled }]));
-      await n.set("songs", shared);
+      await n.update("songs", shared); // 曲ごとに上書き（ほかのアーティストの曲の設定は残す）
       done.push(n.mode === "firebase" ? "みんなに反映" : "このブラウザに保存（ローカルモード）");
     } catch (e) {
       console.error(e);
       fail.push(/permission/i.test(e.message) ? "みんなへの反映（Firebase のルールに songs がありません）" : `みんなへの反映（${e.message}）`);
     }
-    // 手元の開発用サーバーで開いているときは、js/songs.js にも書いておく（初期値・控え）
+    // 手元の開発用サーバーで開いているときは、js/songs-{アーティスト}.js にも書いておく（初期値・控え）
     if (dev.api) {
       try {
         const body = BASE.map((s) => ({ title: s.title, id: s.id, start: s.start, ok: !!s.ok, disabled: !!s.disabled }));
-        const r = await fetch("/api/songs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const r = await fetch(`/api/songs?a=${ARTIST.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
         const j = await r.json();
         if (!r.ok) throw new Error(j.error || r.status);
-        done.push("js/songs.js に保存");
+        done.push(`js/${ARTIST.songs.slice(2)} に保存`);
       } catch (e) {
-        fail.push(`js/songs.js への保存（${e.message}）`);
+        fail.push(`js/${ARTIST.songs.slice(2)} への保存（${e.message}）`);
       }
     }
     const time = new Date().toLocaleTimeString();
@@ -1544,6 +1552,10 @@ function syncNch() {
   $(id).addEventListener("change", () => { const v = clampNch($(id).value); if (v !== clampNch(store.get("zq-nch", NCH.def))) { store.set("zq-nch", v); syncNch(); } });
 });
 syncNch();
+
+// トップのアーティスト切り替え（押すとそのアーティストのURLで開き直す）
+$("#artist-switch").innerHTML = Object.values(ARTISTS).map((a) =>
+  `<a href="${esc(artistUrl(a))}" class="${a.id === ARTIST.id ? "on" : ""}" ${a.id === ARTIST.id ? 'aria-current="page"' : ""}>${esc(a.short)}</a>`).join("");
 
 // ?room=ABCD で開いたら参加画面へ
 const qRoom = new URLSearchParams(location.search).get("room");

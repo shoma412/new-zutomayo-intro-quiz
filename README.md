@@ -32,13 +32,28 @@
   - 不正解・時間切れ：その倍率での最高点の4割を減点（1秒なら-7251点）。4択の当てずっぽうは平均すると損になる
   - 数値は `tools/score_sim.py` と `tools/rank_sim.py`（ランキングを何万回も再現して比べる）でシミュレーションして決めた
 
+## アーティストの切り替え
+
+同じ仕組みで、アーティストごとのイントロクイズを遊べます。トップの「ずとまよ／ミセス」で切り替えるか、URL に `?a=ID` を付けて開きます。
+
+| ID | アーティスト | URL | 曲 |
+|---|---|---|---|
+| `zutomayo` | ずっと真夜中でいいのに。 | `…/`（`?a=` なし。前からのリンクや QR コードもこれ） | 71曲 |
+| `mga` | Mrs. GREEN APPLE | `…/?a=mga` | 131曲（公式チャンネルの MV・リリックビデオなどが56曲。それ以外は YouTube の公式音源「Mrs. GREEN APPLE - Topic」と「UNIVERSAL MUSIC JAPAN」の動画。「点描の唄」「アウフヘーベン」はインストゥルメンタル版。「The White Lounge」はもともとライブ録音が正規の音源） |
+
+- ランキングと自己ベストはアーティストごとに別（Firebase では ずとまよが `ranking/q10`、ミセスが `ranking/mga-q10`）。Firebase のルールは今のままでよい
+- 曲の設定（Firebase の `songs`）は動画IDごとに保存するので、アーティストが混ざらない
+- 部屋はアーティストを覚えていて、参加リンクにも `?a=` が付く。回答者の画面もその部屋のアーティストの見た目になる
+- アーティストを増やすときは、`js/artists.js` に1行足して `js/songs-{ID}.js` を作り、`tools/dev_server.py` の `ARTISTS` にも足す。見た目は `style.css` の `body.theme-{ID}`
+
 ## ファイル
 
 | ファイル | 中身 |
 |---|---|
 | `index.html` / `style.css` | 画面と見た目 |
 | `js/app.js` | ゲームの進行（ソロ・出題者・回答者・開発者モード） |
-| `js/songs.js` | 出題する曲のリスト（動画IDと開始秒数） |
+| `js/artists.js` | アーティストごとの設定（名前・曲のリストのファイル・保存場所・見た目） |
+| `js/songs-zutomayo.js` / `js/songs-mga.js` | アーティストごとの出題する曲のリスト（動画IDと開始秒数） |
 | `js/config.js` | Firebase の設定（自分で書き換える） |
 | `js/net.js` | 通信（Firebase / ローカルモード） |
 | `js/yt.js` | YouTube プレイヤー |
@@ -99,11 +114,11 @@
   - <kbd>Space</kbd> 聴く／<kbd>←</kbd><kbd>→</kbd> 0.05秒ずらす（<kbd>Shift</kbd>で0.01秒、<kbd>,</kbd><kbd>.</kbd>で0.5秒）
   - <kbd>Enter</kbd> 流しながら決める（もう一度押した位置が開始位置。押すのが遅れるぶん0.2秒前にする）
   - <kbd>↓</kbd> OKして次の曲へ／<kbd>↑</kbd> 前の曲へ／<kbd>X</kbd> クイズに出す・出さない
-- `js/songs.js` は初期値です。Firebase に設定が無い曲はこの値で流れます
-- 手元で `python tools/dev_server.py` を起動して http://localhost:8765 から開くと、`js/songs.js` にも同じ内容が書き込まれます（控えにしたいとき）
+- `js/songs-{アーティスト}.js` は初期値です。Firebase に設定が無い曲はこの値で流れます
+- 手元で `python tools/dev_server.py` を起動して http://localhost:8765 から開くと、いま開いているアーティストの `js/songs-{アーティスト}.js` にも同じ内容が書き込まれます（控えにしたいとき）
 
 > パスワードはブラウザ側だけで確かめる簡単なカギです（友達がうっかり触らないため）。
-> もし設定を荒らされたら、Firebase の Realtime Database の画面で `songs` を削除すれば `js/songs.js` の値に戻ります。
+> もし設定を荒らされたら、Firebase の Realtime Database の画面で `songs` を削除すれば `js/songs-{アーティスト}.js` の値に戻ります（全アーティストの設定が消えるので注意）。
 > ランキングの記録を消したいときは、同じ画面で `ranking` の中の該当する行を削除してください（全部消すなら `ranking` ごと）。
 
 `tools/` フォルダは手元専用です（GitHub に置いても害はありません）。

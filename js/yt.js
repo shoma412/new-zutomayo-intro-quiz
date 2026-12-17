@@ -87,10 +87,10 @@ export async function createPlayer(elId) {
     time: () => p.getCurrentTime() || 0,
     playing: () => p.getPlayerState() === YT.PlayerState.PLAYING,
     // スマホで最初の1回はタップ操作の中で鳴らしておかないと、あとから自動で鳴らせない
-    unlock() {
+    unlock(id = "GJI4Gv7NbmE") {
       p.mute();
-      p.loadVideoById({ videoId: "GJI4Gv7NbmE", startSeconds: 0 });
-      current = "GJI4Gv7NbmE";
+      p.loadVideoById({ videoId: id, startSeconds: 0 });
+      current = id;
       setTimeout(() => { p.pauseVideo(); p.unMute(); }, 600);
     },
     resume() { wantPlay = true; p.unMute(); p.playVideo(); },

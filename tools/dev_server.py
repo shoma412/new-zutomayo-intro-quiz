@@ -1,7 +1,7 @@
 """開発用サーバー（手元専用）
 
 クイズのファイルを配信しつつ、開発者モードからの保存リクエストを受けて
-js/songs.js を書き換える。GitHub Pages では使わない。
+js/songs-{アーティスト}.js を書き換える。GitHub Pages では使わない。
 
   python tools/dev_server.py        → http://localhost:8765
 """
@@ -10,12 +10,17 @@ import os
 import re
 import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SONGS = os.path.join(ROOT, "js", "songs.js")
+# アーティストごとの曲のリスト（js/artists.js と合わせる）
+ARTISTS = {
+    "zutomayo": ("songs-zutomayo.js", "ずっと真夜中でいいのに。 ZUTOMAYO"),
+    "mga": ("songs-mga.js", "Mrs. GREEN APPLE」の動画と、公式の音源「Mrs. GREEN APPLE - Topic」、「UNIVERSAL MUSIC JAPAN"),
+}
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
 
-HEADER = """// 出題する曲のリスト（すべて公式チャンネル「ずっと真夜中でいいのに。 ZUTOMAYO」の動画）
+HEADER = """// 出題する曲のリスト（すべて公式チャンネル「{channel}」の動画）
 // id       : YouTube の動画ID（https://www.youtube.com/watch?v=●●● の ●●● の部分）
 // start    : 再生を始める秒数（音が鳴り始める位置）
 // ok       : 開発者モードで確認済み
@@ -30,7 +35,7 @@ def js_str(s):
     return json.dumps(s, ensure_ascii=False)
 
 
-def render(songs):
+def render(songs, channel):
     lines = []
     for s in songs:
         parts = [f"title: {js_str(s['title'])}", f"id: {js_str(s['id'])}", f"start: {round(float(s.get('start', 0)), 2)}"]
@@ -39,7 +44,7 @@ def render(songs):
         if s.get("disabled"):
             parts.append("disabled: true")
         lines.append("  { " + ", ".join(parts) + " },")
-    return HEADER + "\n".join(lines) + "\n];\n"
+    return HEADER.replace("{channel}", channel) + "\n".join(lines) + "\n];\n"
 
 
 def validate(data):
@@ -80,8 +85,14 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
-        if self.path != "/api/songs":
+        url = urlparse(self.path)
+        if url.path != "/api/songs":
             return self._json(404, {"error": "not found"})
+        artist = parse_qs(url.query).get("a", ["zutomayo"])[0]
+        if artist not in ARTISTS:
+            return self._json(400, {"error": f"知らないアーティストです: {artist}"})
+        fname, channel = ARTISTS[artist]
+        songs_path = os.path.join(ROOT, "js", fname)
         # 手元のページからの保存だけ受け付ける
         origin = self.headers.get("Origin", "")
         if origin and not re.match(r"^http://(localhost|127\.0\.0\.1)(:\d+)?$", origin):
@@ -90,11 +101,11 @@ class Handler(SimpleHTTPRequestHandler):
             n = int(self.headers.get("Content-Length", 0))
             data = json.loads(self.rfile.read(n).decode("utf-8"))
             validate(data)
-            text = render(data)
-            tmp = SONGS + ".tmp"
+            text = render(data, channel)
+            tmp = songs_path + ".tmp"
             with open(tmp, "w", encoding="utf-8", newline="\n") as f:
                 f.write(text)
-            os.replace(tmp, SONGS)
+            os.replace(tmp, songs_path)
         except Exception as e:  # noqa: BLE001
             return self._json(400, {"error": str(e)})
         return self._json(200, {"ok": True, "count": len(data)})
